@@ -3,28 +3,41 @@ package org.openflow.feature.timeline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeMute
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.automirrored.filled.VolumeMute
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,11 +56,49 @@ import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorPrimaryContainer
 import org.openflow.core.designsystem.ColorSecondary
+import org.openflow.core.designsystem.ColorSurface
 import org.openflow.core.designsystem.ColorSurfaceContainer
 import org.openflow.core.designsystem.ColorSurfaceContainerLow
 import org.openflow.core.designsystem.IconButton48
 import org.openflow.core.designsystem.OpenFlowTypography
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+const val MinClipDurationSeconds = 0.1f
+
+/**
+ * Snaps a dragged clip start to the playhead or adjacent clip edges within a magnetic threshold.
+ */
+fun snapTimeSeconds(
+    rawStartSeconds: Float,
+    durationSeconds: Float,
+    pixelsPerSecond: Float,
+    playheadSeconds: Float? = null,
+    otherClipEdgesSeconds: List<Float> = emptyList(),
+    snapThresholdPx: Float = 12f
+): Float {
+    val pps = pixelsPerSecond.coerceAtLeast(0.001f)
+    val thresholdSeconds = snapThresholdPx / pps
+    var bestStart = rawStartSeconds
+    var bestDistance = Float.MAX_VALUE
+
+    fun consider(candidate: Float) {
+        val distance = abs(rawStartSeconds - candidate)
+        if (distance <= thresholdSeconds && distance < bestDistance) {
+            bestStart = candidate
+            bestDistance = distance
+        }
+    }
+
+    if (playheadSeconds != null) {
+        consider(playheadSeconds)
+    }
+    otherClipEdgesSeconds.forEach { edge ->
+        consider(edge)
+        consider(edge - durationSeconds)
+    }
+    return bestStart.coerceAtLeast(0f)
+}
 
 enum class TrackType {
     VIDEO,
@@ -157,7 +208,10 @@ fun TrackLane(
     pixelsPerSecond: Float,
     selectedClipId: String?,
     onSelectClip: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playheadSeconds: Float = 0f,
+    onMoveClip: (String, Float) -> Unit = { _, _ -> },
+    onTrimClip: (String, Float, Float) -> Unit = { _, _, _ -> }
 ) {
     val density = LocalDensity.current
     val clipVerticalOffsetPx = with(density) { 4.dp.roundToPx() }
@@ -172,11 +226,21 @@ fun TrackLane(
             val clipStartPx = clip.startSeconds * pixelsPerSecond
             val clipWidthPx = clip.durationSeconds * pixelsPerSecond
             val isSelected = clip.id == selectedClipId
+            val otherClipEdges = track.clips
+                .filter { it.id != clip.id }
+                .flatMap { listOf(it.startSeconds, it.startSeconds + it.durationSeconds) }
 
             ClipView(
                 clip = clip,
                 isSelected = isSelected,
                 trackType = track.type,
+                pixelsPerSecond = pixelsPerSecond,
+                playheadSeconds = playheadSeconds,
+                otherClipEdges = otherClipEdges,
+                isLocked = track.isLocked,
+                onSelect = { onSelectClip(clip.id) },
+                onMove = { newStart -> onMoveClip(clip.id, newStart) },
+                onTrim = { newStart, newDuration -> onTrimClip(clip.id, newStart, newDuration) },
                 modifier = Modifier
                     .offset { IntOffset(clipStartPx.roundToInt(), clipVerticalOffsetPx) }
                     .width((clipWidthPx / density.density).dp)
@@ -193,10 +257,33 @@ private fun ClipView(
     clip: ClipItem,
     isSelected: Boolean,
     trackType: TrackType,
+    pixelsPerSecond: Float,
+    playheadSeconds: Float,
+    otherClipEdges: List<Float>,
+    isLocked: Boolean,
+    onSelect: () -> Unit,
+    onMove: (Float) -> Unit,
+    onTrim: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val defaultBg = if (trackType == TrackType.VIDEO) ColorPrimaryContainer else ColorSurfaceContainer
     val borderColor = if (isSelected) ColorPrimary else ColorOutline
+
+    val currentClip by rememberUpdatedState(clip)
+    val currentPixelsPerSecond by rememberUpdatedState(pixelsPerSecond)
+    val currentPlayhead by rememberUpdatedState(playheadSeconds)
+    val currentEdges by rememberUpdatedState(otherClipEdges)
+    val currentLocked by rememberUpdatedState(isLocked)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnMove by rememberUpdatedState(onMove)
+    val currentOnTrim by rememberUpdatedState(onTrim)
+
+    var moveBaseStart by remember { mutableFloatStateOf(0f) }
+    var moveAccumPx by remember { mutableFloatStateOf(0f) }
+    var trimBaseStart by remember { mutableFloatStateOf(0f) }
+    var trimBaseDuration by remember { mutableFloatStateOf(0f) }
+    var trimAccumPx by remember { mutableFloatStateOf(0f) }
+    var trimLeftMode by remember { mutableStateOf(true) }
 
     Box(
         modifier = modifier
@@ -207,7 +294,35 @@ private fun ClipView(
                 color = borderColor,
                 shape = RoundedCornerShape(4.dp)
             )
-            .padding(horizontal = 8.dp),
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = {
+                        if (!currentLocked) {
+                            moveBaseStart = currentClip.startSeconds
+                            moveAccumPx = 0f
+                            currentOnSelect()
+                        }
+                    },
+                    onDragEnd = { moveAccumPx = 0f },
+                    onDragCancel = { moveAccumPx = 0f },
+                    onDrag = { change, dragAmount ->
+                        if (!currentLocked) {
+                            change.consume()
+                            moveAccumPx += dragAmount.x
+                            val pps = currentPixelsPerSecond.coerceAtLeast(0.001f)
+                            val rawStart = moveBaseStart + moveAccumPx / pps
+                            val snappedStart = snapTimeSeconds(
+                                rawStartSeconds = rawStart,
+                                durationSeconds = currentClip.durationSeconds,
+                                pixelsPerSecond = pps,
+                                playheadSeconds = currentPlayhead,
+                                otherClipEdgesSeconds = currentEdges
+                            )
+                            currentOnMove(snappedStart)
+                        }
+                    }
+                )
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         Text(
@@ -215,7 +330,160 @@ private fun ClipView(
             style = OpenFlowTypography.bodySmall,
             color = if (isSelected) ColorOnPrimaryContainer else ColorOnSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 20.dp)
         )
+
+        if (isSelected) {
+            TrimHandle(
+                tag = "trim_left_${clip.id}",
+                alignment = Alignment.CenterStart,
+                onDragStart = {
+                    if (!currentLocked) {
+                        trimBaseStart = currentClip.startSeconds
+                        trimBaseDuration = currentClip.durationSeconds
+                        trimAccumPx = 0f
+                        trimLeftMode = true
+                    }
+                },
+                onDragEnd = { trimAccumPx = 0f },
+                onDrag = { dx ->
+                    if (!currentLocked) {
+                        trimAccumPx += dx
+                        val pps = currentPixelsPerSecond.coerceAtLeast(0.001f)
+                        val deltaSeconds = trimAccumPx / pps
+                        if (trimLeftMode) {
+                            val end = trimBaseStart + trimBaseDuration
+                            val maxStart = (end - MinClipDurationSeconds).coerceAtLeast(0f)
+                            val newStart = (trimBaseStart + deltaSeconds).coerceIn(0f, maxStart)
+                            val newDuration = (end - newStart).coerceAtLeast(MinClipDurationSeconds)
+                            currentOnTrim(newStart, newDuration)
+                        } else {
+                            val newDuration = (trimBaseDuration + deltaSeconds)
+                                .coerceAtLeast(MinClipDurationSeconds)
+                            currentOnTrim(trimBaseStart, newDuration)
+                        }
+                    }
+                }
+            )
+            TrimHandle(
+                tag = "trim_right_${clip.id}",
+                alignment = Alignment.CenterEnd,
+                onDragStart = {
+                    if (!currentLocked) {
+                        trimBaseStart = currentClip.startSeconds
+                        trimBaseDuration = currentClip.durationSeconds
+                        trimAccumPx = 0f
+                        trimLeftMode = false
+                    }
+                },
+                onDragEnd = { trimAccumPx = 0f },
+                onDrag = { dx ->
+                    if (!currentLocked) {
+                        trimAccumPx += dx
+                        val pps = currentPixelsPerSecond.coerceAtLeast(0.001f)
+                        val deltaSeconds = trimAccumPx / pps
+                        val newDuration = (trimBaseDuration + deltaSeconds)
+                            .coerceAtLeast(MinClipDurationSeconds)
+                        currentOnTrim(trimBaseStart, newDuration)
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.TrimHandle(
+    tag: String,
+    alignment: Alignment,
+    onDragStart: () -> Unit,
+    onDragEnd: () -> Unit,
+    onDrag: (Float) -> Unit
+) {
+    var isDragging by remember { mutableStateOf(false) }
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+
+    Box(
+        modifier = Modifier
+            .align(alignment)
+            .width(48.dp)
+            .fillMaxHeight()
+            .testTag(tag)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = {
+                        isDragging = true
+                        currentOnDragStart()
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        currentOnDragEnd()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        currentOnDragEnd()
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        currentOnDrag(dragAmount.x)
+                    }
+                )
+            },
+        contentAlignment = if (alignment == Alignment.CenterStart) Alignment.CenterStart else Alignment.CenterEnd
+    ) {
+        Box(
+            modifier = Modifier
+                .width(16.dp)
+                .fillMaxHeight()
+                .background(if (isDragging) ColorPrimary else ColorPrimary.copy(alpha = 0.8f))
+        )
+    }
+}
+
+@Composable
+fun TimelineEmptyState(
+    onImportMediaClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ColorSurfaceContainerLow),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                text = "No tracks yet",
+                style = OpenFlowTypography.titleMedium,
+                color = ColorOnSurface
+            )
+            Text(
+                text = "Import media to place your first clip on the timeline.",
+                style = OpenFlowTypography.bodySmall,
+                color = ColorOnSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onImportMediaClick,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ColorPrimary,
+                    contentColor = ColorSurface
+                ),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = "+ Import Media",
+                    style = OpenFlowTypography.labelLarge
+                )
+            }
+        }
     }
 }

@@ -43,7 +43,10 @@ fun TimelineView(
     onSelectClip: (String) -> Unit = {},
     onToggleVisibility: (String) -> Unit = {},
     onToggleLock: (String) -> Unit = {},
-    onToggleMute: (String) -> Unit = {}
+    onToggleMute: (String) -> Unit = {},
+    onMoveClip: (String, Float) -> Unit = { _, _ -> },
+    onTrimClip: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onImportMediaClick: () -> Unit = {}
 ) {
     // Zoom factor: 20 dp to 480 dp per second
     var pixelsPerSecond by remember { mutableFloatStateOf(80f) }
@@ -57,6 +60,14 @@ fun TimelineView(
     val currentPixelsPerSecondState by rememberUpdatedState(pixelsPerSecond)
     val currentTotalDurationState by rememberUpdatedState(totalDurationSeconds)
     val currentOnSeekSeconds by rememberUpdatedState(onSeekSeconds)
+
+    if (tracks.isEmpty()) {
+        TimelineEmptyState(
+            onImportMediaClick = onImportMediaClick,
+            modifier = modifier.fillMaxWidth()
+        )
+        return
+    }
 
     Row(
         modifier = modifier
@@ -131,7 +142,10 @@ fun TimelineView(
                             track = track,
                             pixelsPerSecond = pixelsPerSecond,
                             selectedClipId = selectedClipId,
-                            onSelectClip = onSelectClip
+                            onSelectClip = onSelectClip,
+                            playheadSeconds = currentTimeSeconds,
+                            onMoveClip = onMoveClip,
+                            onTrimClip = onTrimClip
                         )
                     }
                 }
