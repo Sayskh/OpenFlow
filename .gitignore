@@ -59,7 +59,7 @@ signing.properties
 # AI Orchestrator specs and backstage scratch (never push)
 openflow-ux/
 .workspace/
-keyflow rea/
+rea/
 .kotlin/
 
 # Gradle Wrapper (uncomment if wrapper jar should not be committed)
