@@ -4,7 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,14 +25,18 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -186,9 +194,24 @@ fun ScrubField(
         mutableStateOf(String.format(Locale.US, "%.${decimalPlaces}f", value))
     }
     var isDragging by remember { mutableStateOf(false) }
+    var hadFocus by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
 
     val formatString = "%.${decimalPlaces}f"
+
+    val currentValue by rememberUpdatedState(value)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val currentMin by rememberUpdatedState(min)
+    val currentMax by rememberUpdatedState(max)
+    val currentSensitivity by rememberUpdatedState(sensitivity)
+    val currentFormatString by rememberUpdatedState(formatString)
+
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            focusRequester.requestFocus()
+        }
+    }
 
     Row(
         modifier = modifier
@@ -215,20 +238,33 @@ fun ScrubField(
                     color = if (isDragging) ColorPrimary else ColorOutlineVariant,
                     shape = RoundedCornerShape(8.dp)
                 )
-                .pointerInput(value, min, max, sensitivity) {
-                    detectDragGestures(
-                        onDragStart = { isDragging = true },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false },
-                        onDrag = { change, dragAmount ->
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dragValue = currentValue
+                        val slopChange = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
                             change.consume()
-                            val delta = dragAmount.x * (sensitivity / 10f)
-                            val updated = (value + delta).coerceIn(min, max)
-                            onValueChange(updated)
+                            isDragging = true
+                            val delta = overSlop * (currentSensitivity / 10f)
+                            dragValue = (dragValue + delta).coerceIn(currentMin, currentMax)
+                            currentOnValueChange(dragValue)
                         }
-                    )
-                }
-                .clickable { isEditing = true },
+                        if (slopChange != null) {
+                            horizontalDrag(slopChange.id) { change ->
+                                val delta = change.positionChange().x * (currentSensitivity / 10f)
+                                change.consume()
+                                dragValue = (dragValue + delta).coerceIn(currentMin, currentMax)
+                                currentOnValueChange(dragValue)
+                            }
+                            isDragging = false
+                        } else if (currentEvent.changes.all { !it.pressed } &&
+                            currentEvent.changes.all { (it.position - down.position).getDistance() <= viewConfiguration.touchSlop }
+                        ) {
+                            textInput = String.format(Locale.US, currentFormatString, currentValue)
+                            isEditing = true
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             if (isEditing) {
@@ -253,6 +289,7 @@ fun ScrubField(
                             } else {
                                 textInput = String.format(Locale.US, formatString, value)
                             }
+                            hadFocus = false
                             isEditing = false
                             focusManager.clearFocus()
                         }
@@ -260,12 +297,16 @@ fun ScrubField(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .focusRequester(focusRequester)
                         .onFocusChanged { focus ->
-                            if (!focus.isFocused && isEditing) {
+                            if (focus.isFocused) {
+                                hadFocus = true
+                            } else if (hadFocus && isEditing) {
                                 val parsed = textInput.toFloatOrNull()
                                 if (parsed != null) {
                                     onValueChange(parsed.coerceIn(min, max))
                                 }
+                                hadFocus = false
                                 isEditing = false
                             }
                         }
