@@ -83,7 +83,8 @@ fun IconButton48(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true, radius = 24.dp),
                 onClick = onClick
-            ),
+            )
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center
     ) {
         androidx.compose.runtime.CompositionLocalProvider(

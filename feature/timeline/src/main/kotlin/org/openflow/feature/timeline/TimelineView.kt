@@ -1,7 +1,9 @@
 package org.openflow.feature.timeline
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorSurfaceContainerLowest
 
@@ -46,7 +51,12 @@ fun TimelineView(
     val maxPxPerSec = 480f
 
     val scrollState = rememberScrollState()
-    val timelineWidthDp = ((totalDurationSeconds * pixelsPerSecond) / androidx.compose.ui.platform.LocalDensity.current.density).coerceAtLeast(800f).dp
+    val density = LocalDensity.current
+    val timelineWidthDp = ((totalDurationSeconds * pixelsPerSecond) / density.density).coerceAtLeast(800f).dp
+    val currentTimeSecondsState by rememberUpdatedState(currentTimeSeconds)
+    val currentPixelsPerSecondState by rememberUpdatedState(pixelsPerSecond)
+    val currentTotalDurationState by rememberUpdatedState(totalDurationSeconds)
+    val currentOnSeekSeconds by rememberUpdatedState(onSeekSeconds)
 
     Row(
         modifier = modifier
@@ -55,12 +65,12 @@ fun TimelineView(
     ) {
         // Sticky Track Headers Column
         Column(
-            modifier = Modifier.width(160.dp)
+            modifier = Modifier.width(TrackHeaderWidth)
         ) {
             // Header spacer aligning with TimelineRuler
             Box(
                 modifier = Modifier
-                    .width(160.dp)
+                    .width(TrackHeaderWidth)
                     .height(28.dp)
             )
 
@@ -80,11 +90,22 @@ fun TimelineView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .testTag("timeline_canvas")
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        if (zoom != 1f) {
-                            pixelsPerSecond = (pixelsPerSecond * zoom).coerceIn(minPxPerSec, maxPxPerSec)
-                        }
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount >= 2) {
+                                val zoom = event.calculateZoom()
+                                if (zoom != 1f && zoom > 0f) {
+                                    pixelsPerSecond = (pixelsPerSecond * zoom)
+                                        .coerceIn(minPxPerSec, maxPxPerSec)
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        } while (event.changes.any { it.pressed })
                     }
                 }
                 .horizontalScroll(scrollState)
@@ -100,7 +121,8 @@ fun TimelineView(
                         totalDurationSeconds = totalDurationSeconds,
                         pixelsPerSecond = pixelsPerSecond,
                         scrollOffsetPx = scrollState.value.toFloat(),
-                        fps = fps
+                        fps = fps,
+                        onSeekSeconds = onSeekSeconds
                     )
 
                     // Track Lanes
@@ -119,8 +141,10 @@ fun TimelineView(
                 Playhead(
                     positionPx = playheadPx,
                     onScrub = { deltaPx ->
-                        val newTime = (currentTimeSeconds + (deltaPx / pixelsPerSecond)).coerceIn(0f, totalDurationSeconds)
-                        onSeekSeconds(newTime)
+                        val pps = currentPixelsPerSecondState.coerceAtLeast(0.001f)
+                        val newTime = (currentTimeSecondsState + (deltaPx / pps))
+                            .coerceIn(0f, currentTotalDurationState)
+                        currentOnSeekSeconds(newTime)
                     }
                 )
             }

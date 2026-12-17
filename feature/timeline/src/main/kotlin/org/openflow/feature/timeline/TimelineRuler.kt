@@ -1,24 +1,30 @@
 package org.openflow.feature.timeline
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorSurfaceContainerLow
-import android.graphics.Paint
-import android.graphics.Typeface
-import androidx.compose.ui.graphics.toArgb
-import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import kotlin.math.floor
 
 /**
  * TimelineRuler: Canvas drawing frame/second tick marks and second markers.
+ * Tick positions use content coordinates (`sec * pixelsPerSecond`) because the ruler is hosted
+ * inside the horizontally scrolled timeline container. Tapping seeks to the local timestamp.
  */
 @Composable
 fun TimelineRuler(
@@ -26,13 +32,25 @@ fun TimelineRuler(
     pixelsPerSecond: Float,
     scrollOffsetPx: Float,
     fps: Double = 30.0,
+    onSeekSeconds: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val currentOnSeekSeconds by rememberUpdatedState(onSeekSeconds)
+    val currentPixelsPerSecond by rememberUpdatedState(pixelsPerSecond)
+    val currentTotalDuration by rememberUpdatedState(totalDurationSeconds)
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
             .background(ColorSurfaceContainerLow)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val pps = currentPixelsPerSecond.coerceAtLeast(0.001f)
+                    val seconds = (offset.x / pps).coerceIn(0f, currentTotalDuration)
+                    currentOnSeekSeconds(seconds)
+                }
+            }
     ) {
         val width = size.width
         val height = size.height
@@ -60,7 +78,7 @@ fun TimelineRuler(
 
         for (step in startStep..endStep) {
             val sec = step * stepSeconds
-            val x = (sec * pixelsPerSecond) - scrollOffsetPx
+            val x = sec * pixelsPerSecond
 
             if (x in 0f..width) {
                 val isMajorSecond = (sec % 1.0f) < 0.001f || (1.0f - (sec % 1.0f)) < 0.001f

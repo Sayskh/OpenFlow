@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -83,7 +85,7 @@ fun TrackHeader(
 ) {
     Row(
         modifier = modifier
-            .width(160.dp)
+            .width(TrackHeaderWidth)
             .height(56.dp)
             .background(ColorSurfaceContainer)
             .border(width = 0.5.dp, color = ColorOutlineVariant)
@@ -105,8 +107,7 @@ fun TrackHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton48(
                 onClick = onToggleVisibility,
-                contentDescription = if (track.isVisible) "Hide track" else "Show track",
-                modifier = Modifier.size(36.dp) // padding handled inside or wrapper
+                contentDescription = if (track.isVisible) "Hide track" else "Show track"
             ) {
                 Icon(
                     imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -118,8 +119,7 @@ fun TrackHeader(
 
             IconButton48(
                 onClick = onToggleLock,
-                contentDescription = if (track.isLocked) "Unlock track" else "Lock track",
-                modifier = Modifier.size(36.dp)
+                contentDescription = if (track.isLocked) "Unlock track" else "Lock track"
             ) {
                 Icon(
                     imageVector = if (track.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
@@ -132,8 +132,7 @@ fun TrackHeader(
             if (track.type == TrackType.AUDIO) {
                 IconButton48(
                     onClick = onToggleMute,
-                    contentDescription = if (track.isMuted) "Unmute track" else "Mute track",
-                    modifier = Modifier.size(36.dp)
+                    contentDescription = if (track.isMuted) "Unmute track" else "Mute track"
                 ) {
                     Icon(
                         imageVector = if (track.isMuted) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
@@ -147,6 +146,8 @@ fun TrackHeader(
     }
 }
 
+internal val TrackHeaderWidth = 200.dp
+
 /**
  * TrackLane: Horizontal strip hosting video/audio clip blocks.
  */
@@ -158,6 +159,8 @@ fun TrackLane(
     onSelectClip: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val clipVerticalOffsetPx = with(density) { 4.dp.roundToPx() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -175,9 +178,10 @@ fun TrackLane(
                 isSelected = isSelected,
                 trackType = track.type,
                 modifier = Modifier
-                    .offset { IntOffset(clipStartPx.roundToInt(), 4.dp.value.toInt()) }
-                    .width((clipWidthPx / androidx.compose.ui.platform.LocalDensity.current.density).dp)
+                    .offset { IntOffset(clipStartPx.roundToInt(), clipVerticalOffsetPx) }
+                    .width((clipWidthPx / density.density).dp)
                     .height(48.dp)
+                    .testTag("clip_${clip.id}")
                     .clickable { onSelectClip(clip.id) }
             )
         }

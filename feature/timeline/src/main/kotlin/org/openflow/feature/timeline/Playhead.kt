@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +20,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorPlayhead
@@ -35,10 +38,12 @@ fun Playhead(
     modifier: Modifier = Modifier
 ) {
     var isDragging by remember { mutableStateOf(false) }
+    val handleRadiusPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val currentOnScrub by rememberUpdatedState(onScrub)
 
     Box(
         modifier = modifier
-            .offset { IntOffset((positionPx - 24.dp.value).roundToInt(), 0) }
+            .offset { IntOffset((positionPx - handleRadiusPx).roundToInt(), 0) }
             .width(48.dp)
             .fillMaxHeight()
     ) {
@@ -56,6 +61,7 @@ fun Playhead(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .size(48.dp)
+                .testTag("playhead_handle")
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = { isDragging = true },
@@ -63,7 +69,7 @@ fun Playhead(
                         onDragCancel = { isDragging = false },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            onScrub(dragAmount.x)
+                            currentOnScrub(dragAmount.x)
                         }
                     )
                 }
