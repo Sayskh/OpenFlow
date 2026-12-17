@@ -26,12 +26,7 @@ class PluginRegistry(
 
     fun registerManifest(manifest: PluginManifest, source: (entryPoint: String) -> String?) {
         manifestMap[manifest.id] = manifest
-        sourceMap[manifest.id] = object : PluginSource {
-            val resolver = source
-        }.let {
-            // Store as custom lambda source
-            CustomSource(source)
-        }
+        sourceMap[manifest.id] = CustomSource(source)
         syncPluginsFlow()
     }
 
