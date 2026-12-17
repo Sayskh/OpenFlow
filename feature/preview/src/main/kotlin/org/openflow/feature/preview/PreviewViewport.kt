@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOutlineVariant
@@ -141,23 +142,86 @@ private fun SafeZoneOverlay() {
     }
 }
 
+internal enum class HandleCorner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
+
+internal fun applyHandleDrag(
+    base: TransformBoxState,
+    corner: HandleCorner,
+    deltaX: Float,
+    deltaY: Float,
+    parentW: Float,
+    parentH: Float,
+    minSizePx: Float
+): TransformBoxState {
+    val left = base.x * parentW
+    val top = base.y * parentH
+    val right = (base.x + base.width) * parentW
+    val bottom = (base.y + base.height) * parentH
+    var newLeft = left
+    var newTop = top
+    var newRight = right
+    var newBottom = bottom
+    when (corner) {
+        HandleCorner.TOP_LEFT -> {
+            newLeft = (left + deltaX).coerceIn(0f, (right - minSizePx).coerceAtLeast(0f))
+            newTop = (top + deltaY).coerceIn(0f, (bottom - minSizePx).coerceAtLeast(0f))
+        }
+        HandleCorner.TOP_RIGHT -> {
+            newRight = (right + deltaX).coerceIn((left + minSizePx).coerceAtMost(parentW), parentW)
+            newTop = (top + deltaY).coerceIn(0f, (bottom - minSizePx).coerceAtLeast(0f))
+        }
+        HandleCorner.BOTTOM_LEFT -> {
+            newLeft = (left + deltaX).coerceIn(0f, (right - minSizePx).coerceAtLeast(0f))
+            newBottom = (bottom + deltaY).coerceIn((top + minSizePx).coerceAtMost(parentH), parentH)
+        }
+        HandleCorner.BOTTOM_RIGHT -> {
+            newRight = (right + deltaX).coerceIn((left + minSizePx).coerceAtMost(parentW), parentW)
+            newBottom = (bottom + deltaY).coerceIn((top + minSizePx).coerceAtMost(parentH), parentH)
+        }
+    }
+    return TransformBoxState(
+        x = newLeft / parentW,
+        y = newTop / parentH,
+        width = (newRight - newLeft) / parentW,
+        height = (newBottom - newTop) / parentH
+    )
+}
+
 @Composable
 private fun TransformBoundingBox(
     transform: TransformBoxState,
     onTransformChange: (TransformBoxState) -> Unit
 ) {
+    val currentTransform by rememberUpdatedState(transform)
+    val currentOnTransformChange by rememberUpdatedState(onTransformChange)
+    var boxDragState by remember { mutableStateOf<TransformBoxState?>(null) }
+    var handleDragState by remember { mutableStateOf<TransformBoxState?>(null) }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val parentW = constraints.maxWidth.toFloat()
-        val parentH = constraints.maxHeight.toFloat()
+        val parentW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val parentH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val minSizePx = with(density) { 48.dp.toPx() }
 
         val boxLeft = (transform.x * parentW).coerceAtLeast(0f)
         val boxTop = (transform.y * parentH).coerceAtLeast(0f)
-        val boxW = (transform.width * parentW).coerceIn(48f, parentW - boxLeft)
-        val boxH = (transform.height * parentH).coerceIn(48f, parentH - boxTop)
+        val boxW = (transform.width * parentW).coerceIn(minSizePx, (parentW - boxLeft).coerceAtLeast(minSizePx))
+        val boxH = (transform.height * parentH).coerceIn(minSizePx, (parentH - boxTop).coerceAtLeast(minSizePx))
 
         val boxWidthDp = with(density) { boxW.toDp() }
         val boxHeightDp = with(density) { boxH.toDp() }
+        val handleTouchRadiusPx = minSizePx / 2f
+
+        val onHandleDrag: (HandleCorner) -> (Float, Float) -> Unit = { corner ->
+            { dx, dy ->
+                val base = handleDragState ?: currentTransform
+                val next = applyHandleDrag(base, corner, dx, dy, parentW, parentH, minSizePx)
+                handleDragState = next
+                currentOnTransformChange(next)
+            }
+        }
+        val onHandleDragStart = { handleDragState = currentTransform }
+        val onHandleDragEnd = { handleDragState = null }
 
         // Move Bounding Box Container
         Box(
@@ -168,90 +232,58 @@ private fun TransformBoundingBox(
                     height = boxHeightDp
                 )
                 .border(width = 1.5.dp, color = ColorPrimary)
-                .pointerInput(transform, parentW, parentH) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        val newX = ((boxLeft + dragAmount.x) / parentW).coerceIn(0f, 1f - transform.width)
-                        val newY = ((boxTop + dragAmount.y) / parentH).coerceIn(0f, 1f - transform.height)
-                        onTransformChange(transform.copy(x = newX, y = newY))
-                    }
+                .testTag("preview_transform_box")
+                .pointerInput(parentW, parentH) {
+                    detectDragGestures(
+                        onDragStart = { boxDragState = currentTransform },
+                        onDragEnd = { boxDragState = null },
+                        onDragCancel = { boxDragState = null },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val base = boxDragState ?: currentTransform
+                            val newX = (base.x + dragAmount.x / parentW)
+                                .coerceIn(0f, (1f - base.width).coerceAtLeast(0f))
+                            val newY = (base.y + dragAmount.y / parentH)
+                                .coerceIn(0f, (1f - base.height).coerceAtLeast(0f))
+                            val next = base.copy(x = newX, y = newY)
+                            boxDragState = next
+                            currentOnTransformChange(next)
+                        }
+                    )
                 }
         )
 
-        // Handle Size = 48dp minimum touch target
-        val handleTouchSize = 48.dp
-        val handleTouchRadiusPx = with(density) { (handleTouchSize / 2).toPx() }
-
-        // Top-Left Handle
         CornerHandle(
             centerOffset = Offset(boxLeft, boxTop),
             touchRadiusPx = handleTouchRadiusPx,
-            onDrag = { dx, dy ->
-                val newLeft = (boxLeft + dx).coerceIn(0f, boxLeft + boxW - 48f)
-                val newTop = (boxTop + dy).coerceIn(0f, boxTop + boxH - 48f)
-                val newW = boxW + (boxLeft - newLeft)
-                val newH = boxH + (boxTop - newTop)
-                onTransformChange(
-                    transform.copy(
-                        x = newLeft / parentW,
-                        y = newTop / parentH,
-                        width = newW / parentW,
-                        height = newH / parentH
-                    )
-                )
-            }
+            testTag = "handle_tl",
+            onDragStart = onHandleDragStart,
+            onDragEnd = onHandleDragEnd,
+            onDrag = onHandleDrag(HandleCorner.TOP_LEFT)
         )
-
-        // Top-Right Handle
         CornerHandle(
             centerOffset = Offset(boxLeft + boxW, boxTop),
             touchRadiusPx = handleTouchRadiusPx,
-            onDrag = { dx, dy ->
-                val newTop = (boxTop + dy).coerceIn(0f, boxTop + boxH - 48f)
-                val newW = (boxW + dx).coerceIn(48f, parentW - boxLeft)
-                val newH = boxH + (boxTop - newTop)
-                onTransformChange(
-                    transform.copy(
-                        y = newTop / parentH,
-                        width = newW / parentW,
-                        height = newH / parentH
-                    )
-                )
-            }
+            testTag = "handle_tr",
+            onDragStart = onHandleDragStart,
+            onDragEnd = onHandleDragEnd,
+            onDrag = onHandleDrag(HandleCorner.TOP_RIGHT)
         )
-
-        // Bottom-Left Handle
         CornerHandle(
             centerOffset = Offset(boxLeft, boxTop + boxH),
             touchRadiusPx = handleTouchRadiusPx,
-            onDrag = { dx, dy ->
-                val newLeft = (boxLeft + dx).coerceIn(0f, boxLeft + boxW - 48f)
-                val newW = boxW + (boxLeft - newLeft)
-                val newH = (boxH + dy).coerceIn(48f, parentH - boxTop)
-                onTransformChange(
-                    transform.copy(
-                        x = newLeft / parentW,
-                        width = newW / parentW,
-                        height = newH / parentH
-                    )
-                )
-            }
+            testTag = "handle_bl",
+            onDragStart = onHandleDragStart,
+            onDragEnd = onHandleDragEnd,
+            onDrag = onHandleDrag(HandleCorner.BOTTOM_LEFT)
         )
-
-        // Bottom-Right Handle
         CornerHandle(
             centerOffset = Offset(boxLeft + boxW, boxTop + boxH),
             touchRadiusPx = handleTouchRadiusPx,
-            onDrag = { dx, dy ->
-                val newW = (boxW + dx).coerceIn(48f, parentW - boxLeft)
-                val newH = (boxH + dy).coerceIn(48f, parentH - boxTop)
-                onTransformChange(
-                    transform.copy(
-                        width = newW / parentW,
-                        height = newH / parentH
-                    )
-                )
-            }
+            testTag = "handle_br",
+            onDragStart = onHandleDragStart,
+            onDragEnd = onHandleDragEnd,
+            onDrag = onHandleDrag(HandleCorner.BOTTOM_RIGHT)
         )
     }
 }
@@ -260,8 +292,15 @@ private fun TransformBoundingBox(
 private fun CornerHandle(
     centerOffset: Offset,
     touchRadiusPx: Float,
+    testTag: String,
+    onDragStart: () -> Unit,
+    onDragEnd: () -> Unit,
     onDrag: (Float, Float) -> Unit
 ) {
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+
     Box(
         modifier = Modifier
             .offset {
@@ -271,11 +310,17 @@ private fun CornerHandle(
                 )
             }
             .size(48.dp)
-            .pointerInput(centerOffset) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    onDrag(dragAmount.x, dragAmount.y)
-                }
+            .testTag(testTag)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { currentOnDragStart() },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragEnd() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        currentOnDrag(dragAmount.x, dragAmount.y)
+                    }
+                )
             },
         contentAlignment = Alignment.Center
     ) {
