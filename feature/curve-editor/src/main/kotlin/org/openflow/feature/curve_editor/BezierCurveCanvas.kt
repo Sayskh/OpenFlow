@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.openflow.core.common.CubicBezier
@@ -74,6 +77,10 @@ fun BezierCurveCanvas(
     onCurveChange: (BezierCurve) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentCurve by rememberUpdatedState(curve)
+    val currentOnCurveChange by rememberUpdatedState(onCurveChange)
+    var dragCurve by remember { mutableStateOf<BezierCurve?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -113,15 +120,14 @@ fun BezierCurveCanvas(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
-                .size(height = 200.dp, width = 320.dp)
+                .weight(1f)
                 .clip(RoundedCornerShape(8.dp))
                 .background(ColorSurfaceDim)
                 .border(1.dp, ColorOutlineVariant, RoundedCornerShape(8.dp))
                 .padding(24.dp)
         ) {
-            val graphWidth = constraints.maxWidth.toFloat()
-            val graphHeight = constraints.maxHeight.toFloat()
+            val graphWidth = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val graphHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
             // Coordinates mapping: (0, 0) at bottom-left, (1, 1) at top-right
             val p0Offset = Offset(0f, graphHeight)
@@ -197,23 +203,44 @@ fun BezierCurveCanvas(
                 )
             }
 
+            val handleDragStart = { dragCurve = currentCurve }
+            val handleDragEnd = { dragCurve = null }
+
             // Draggable Handle P1 (Touch target min 48x48dp)
             DraggableHandle(
                 centerOffset = p1Offset,
+                testTag = "curve_handle_p1",
+                onDragStart = handleDragStart,
+                onDragEnd = handleDragEnd,
                 onDrag = { dx, dy ->
-                    val newX = ((p1Offset.x + dx) / graphWidth).coerceIn(0f, 1f)
-                    val newY = (1f - ((p1Offset.y + dy) / graphHeight)).coerceIn(0f, 1f)
-                    onCurveChange(curve.copy(p1x = newX, p1y = newY))
+                    val base = dragCurve ?: currentCurve
+                    val basePxX = base.p1x * graphWidth
+                    val basePxY = graphHeight - base.p1y * graphHeight
+                    val next = base.copy(
+                        p1x = ((basePxX + dx) / graphWidth).coerceIn(0f, 1f),
+                        p1y = (1f - ((basePxY + dy) / graphHeight)).coerceIn(0f, 1f)
+                    )
+                    dragCurve = next
+                    currentOnCurveChange(next)
                 }
             )
 
             // Draggable Handle P2 (Touch target min 48x48dp)
             DraggableHandle(
                 centerOffset = p2Offset,
+                testTag = "curve_handle_p2",
+                onDragStart = handleDragStart,
+                onDragEnd = handleDragEnd,
                 onDrag = { dx, dy ->
-                    val newX = ((p2Offset.x + dx) / graphWidth).coerceIn(0f, 1f)
-                    val newY = (1f - ((p2Offset.y + dy) / graphHeight)).coerceIn(0f, 1f)
-                    onCurveChange(curve.copy(p2x = newX, p2y = newY))
+                    val base = dragCurve ?: currentCurve
+                    val basePxX = base.p2x * graphWidth
+                    val basePxY = graphHeight - base.p2y * graphHeight
+                    val next = base.copy(
+                        p2x = ((basePxX + dx) / graphWidth).coerceIn(0f, 1f),
+                        p2y = (1f - ((basePxY + dy) / graphHeight)).coerceIn(0f, 1f)
+                    )
+                    dragCurve = next
+                    currentOnCurveChange(next)
                 }
             )
         }
@@ -223,10 +250,16 @@ fun BezierCurveCanvas(
 @Composable
 private fun DraggableHandle(
     centerOffset: Offset,
+    testTag: String,
+    onDragStart: () -> Unit,
+    onDragEnd: () -> Unit,
     onDrag: (Float, Float) -> Unit
 ) {
-    val handleTouchRadiusPx = 24.dp.value * androidx.compose.ui.platform.LocalDensity.current.density
+    val handleTouchRadiusPx = with(LocalDensity.current) { 24.dp.toPx() }
     var isDragging by remember { mutableStateOf(false) }
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDrag by rememberUpdatedState(onDrag)
 
     Box(
         modifier = Modifier
@@ -237,14 +270,24 @@ private fun DraggableHandle(
                 )
             }
             .size(48.dp)
-            .pointerInput(centerOffset) {
+            .testTag(testTag)
+            .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { isDragging = true },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
+                    onDragStart = {
+                        isDragging = true
+                        currentOnDragStart()
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        currentOnDragEnd()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        currentOnDragEnd()
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        onDrag(dragAmount.x, dragAmount.y)
+                        currentOnDrag(dragAmount.x, dragAmount.y)
                     }
                 )
             },
