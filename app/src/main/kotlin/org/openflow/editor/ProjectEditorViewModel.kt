@@ -1,5 +1,6 @@
 package org.openflow.editor
 
+import android.view.SurfaceView
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.openflow.core.model.BezierHandle
 import org.openflow.core.model.Clip
 import org.openflow.core.model.InterpolationType
 import org.openflow.core.model.Keyframe
@@ -31,7 +33,8 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val evaluatedTransform: Transform = Transform.Default,
-    val activeKeyframeParameters: Set<String> = emptySet()
+    val activeKeyframeParameters: Set<String> = emptySet(),
+    val animatedParameters: Set<String> = emptySet()
 )
 
 class ProjectEditorViewModel(
@@ -46,6 +49,13 @@ class ProjectEditorViewModel(
     private val initialProject = repository.load() ?: defaultProject()
     private val _uiState = MutableStateFlow(buildState(initialProject, null, 0L))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
+
+    val hasVideoSurface: Boolean
+        get() = playerController.supportsVideoSurface
+
+    fun bindVideoSurfaceView(surfaceView: SurfaceView?) {
+        playerController.setVideoSurfaceView(surfaceView)
+    }
 
     init {
         coroutineScope.launch {
@@ -124,6 +134,10 @@ class ProjectEditorViewModel(
                 project,
                 _uiState.value.selectedClipId,
                 clamped
+            ),
+            animatedParameters = animatedParameters(
+                project,
+                _uiState.value.selectedClipId
             )
         )
         val fps = project.fps.toInt().coerceAtLeast(1)
@@ -197,6 +211,43 @@ class ProjectEditorViewModel(
                 }
             }
             clip.copy(transform = transform, keyframes = updatedKeyframes)
+        }
+        applyProjectChange(updated)
+    }
+
+    fun toggleTrackVisibility(trackId: String) {
+        applyProjectChange(updateTrack(_uiState.value.project, trackId) { it.copy(isVisible = !it.isVisible) })
+    }
+
+    fun toggleTrackLock(trackId: String) {
+        applyProjectChange(updateTrack(_uiState.value.project, trackId) { it.copy(isLocked = !it.isLocked) })
+    }
+
+    fun toggleTrackMute(trackId: String) {
+        applyProjectChange(updateTrack(_uiState.value.project, trackId) { it.copy(isMuted = !it.isMuted) })
+    }
+
+    fun updateKeyframeHandles(
+        parameterName: String,
+        handleIn: BezierHandle,
+        handleOut: BezierHandle
+    ) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val frame = _uiState.value.currentFrame
+        val project = _uiState.value.project
+        val updated = updateClip(project, clipId) { clip ->
+            val updatedKeyframes = clip.keyframes.map { keyframe ->
+                if (keyframe.frame == frame && keyframe.parameterName == parameterName) {
+                    keyframe.copy(
+                        handleIn = handleIn,
+                        handleOut = handleOut,
+                        interpolationType = InterpolationType.Bezier
+                    )
+                } else {
+                    keyframe
+                }
+            }
+            clip.copy(keyframes = updatedKeyframes)
         }
         applyProjectChange(updated)
     }
@@ -285,6 +336,10 @@ class ProjectEditorViewModel(
                 project,
                 _uiState.value.selectedClipId,
                 clamped
+            ),
+            animatedParameters = animatedParameters(
+                project,
+                _uiState.value.selectedClipId
             )
         )
     }
@@ -300,7 +355,8 @@ class ProjectEditorViewModel(
             canUndo = undoStack.isNotEmpty(),
             canRedo = redoStack.isNotEmpty(),
             evaluatedTransform = evaluateSelectedTransform(project, selection, clamped),
-            activeKeyframeParameters = activeKeyframeParameters(project, selection, clamped)
+            activeKeyframeParameters = activeKeyframeParameters(project, selection, clamped),
+            animatedParameters = animatedParameters(project, selection)
         )
     }
 
@@ -315,6 +371,19 @@ class ProjectEditorViewModel(
             .filter { it.frame == frame }
             .map { it.parameterName }
             .toSet()
+    }
+
+    private fun animatedParameters(project: Project, selection: String?): Set<String> {
+        val clip = selection?.let { findClip(project, it) } ?: return emptySet()
+        return clip.keyframes.map { it.parameterName }.toSet()
+    }
+
+    private fun updateTrack(project: Project, trackId: String, transform: (Track) -> Track): Project {
+        return project.copy(
+            tracks = project.tracks.map { track ->
+                if (track.id == trackId) transform(track) else track
+            }
+        )
     }
 
     private fun findClip(project: Project, clipId: String): Clip? {

@@ -28,11 +28,16 @@ import org.openflow.core.common.Timecode
  * AndroidX Media3 ExoPlayer implementation of [PlayerController].
  */
 @OptIn(UnstableApi::class)
+fun createPlayerController(context: Context): PlayerController = ExoPlayerController(context)
+
+@OptIn(UnstableApi::class)
 class ExoPlayerController(
     private val context: Context,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val playerInstance: ExoPlayer? = null
 ) : PlayerController {
+
+    override val supportsVideoSurface: Boolean = true
 
     private val coroutineScope = CoroutineScope(mainDispatcher)
     private var trackingJob: Job? = null
@@ -128,7 +133,7 @@ class ExoPlayerController(
         player.setVideoSurface(surface)
     }
 
-    fun setVideoSurfaceView(surfaceView: SurfaceView?) {
+    override fun setVideoSurfaceView(surfaceView: SurfaceView?) {
         player.setVideoSurfaceView(surfaceView)
     }
 

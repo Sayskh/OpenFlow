@@ -1,13 +1,23 @@
 package org.openflow
 
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.view.SurfaceView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,26 +34,38 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import org.openflow.core.designsystem.ColorOnSurface
-import org.openflow.core.designsystem.ColorOnSurfaceVariant
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorSurface
 import org.openflow.core.designsystem.ColorSurfaceContainer
-import org.openflow.core.designsystem.DiamondKeyframeToggle
-import org.openflow.core.designsystem.KeyframeState
+import org.openflow.core.designsystem.ColorSurfaceContainerLowest
+import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.OpenFlowTheme
 import org.openflow.core.designsystem.OpenFlowTypography
-import org.openflow.core.designsystem.ScrubField
+import org.openflow.core.model.BezierHandle
+import org.openflow.core.model.Clip
+import org.openflow.core.model.Keyframe
+import org.openflow.core.model.Transform
+import org.openflow.editor.InspectorPanel
+import org.openflow.editor.ProjectEditorViewModel
+import org.openflow.editor.ProjectRepository
+import org.openflow.editor.TopEditorBar
+import org.openflow.engine.media.createPlayerController
 import org.openflow.feature.curve_editor.BezierCurve
 import org.openflow.feature.curve_editor.BezierCurveCanvas
 import org.openflow.feature.preview.AspectRatioPreset
@@ -53,15 +75,68 @@ import org.openflow.feature.preview.TransportControls
 import org.openflow.feature.timeline.ClipItem
 import org.openflow.feature.timeline.TimelineView
 import org.openflow.feature.timeline.TrackState
-import org.openflow.feature.timeline.TrackType
+import java.util.Locale
+import kotlin.math.roundToLong
+import org.openflow.feature.timeline.TrackType as TimelineTrackType
 
 class MainActivity : ComponentActivity() {
+
+    private val editorViewModel: ProjectEditorViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return ProjectEditorViewModel(
+                    repository = ProjectRepository.forFilesDir(applicationContext.filesDir),
+                    playerController = createPlayerController(applicationContext)
+                ) as T
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             OpenFlowTheme {
-                OpenFlowEditingShell()
+                val context = LocalContext.current
+                val uiState by editorViewModel.uiState.collectAsState()
+                val videoPicker = rememberLauncherForActivityResult(
+                    ActivityResultContracts.PickVisualMedia()
+                ) { uri ->
+                    if (uri != null) {
+                        importMediaFromUri(
+                            context = context,
+                            uri = uri,
+                            type = org.openflow.core.model.TrackType.Video,
+                            fps = uiState.project.fps,
+                            viewModel = editorViewModel
+                        )
+                    }
+                }
+                val audioPicker = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        importMediaFromUri(
+                            context = context,
+                            uri = uri,
+                            type = org.openflow.core.model.TrackType.Audio,
+                            fps = uiState.project.fps,
+                            viewModel = editorViewModel
+                        )
+                    }
+                }
+
+                OpenFlowEditingShell(
+                    viewModel = editorViewModel,
+                    onImportVideo = {
+                        videoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                        )
+                    },
+                    onImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                    onExport = { /* Export pipeline arrives in Phase 3. */ }
+                )
             }
         }
     }
@@ -74,68 +149,52 @@ enum class BottomPanelTab {
 }
 
 @Composable
-fun OpenFlowEditingShell() {
-    val fps = 30.0
-    val totalDurationSeconds = 30.0f
+fun OpenFlowEditingShell(
+    viewModel: ProjectEditorViewModel,
+    onImportVideo: () -> Unit = {},
+    onImportAudio: () -> Unit = {},
+    onExport: () -> Unit = {}
+) {
+    val state by viewModel.uiState.collectAsState()
+    val project = state.project
+    val fps = project.fps.coerceAtLeast(1.0)
+    val totalDurationSeconds = (project.durationFrames / fps).toFloat().coerceAtLeast(0.1f)
 
-    // Playback state
-    var isPlaying by remember { mutableStateOf(false) }
-    var currentFrame by remember { mutableLongStateOf(0L) }
-    var currentTimeSeconds by remember { mutableFloatStateOf(0f) }
-
-    // Viewport transform state
-    var transformState by remember { mutableStateOf(TransformBoxState()) }
     var activeRatio by remember { mutableStateOf(AspectRatioPreset.RATIO_16_9) }
-
-    // Bottom tab selection
+    var transformBoxState by remember { mutableStateOf(TransformBoxState()) }
     var selectedTab by remember { mutableStateOf(BottomPanelTab.TIMELINE) }
 
-    // Curve state
-    var bezierCurve by remember { mutableStateOf(BezierCurve.EaseInOut) }
-
-    // Keyframe & property demo state
-    var keyframeState by remember { mutableStateOf(KeyframeState.ACTIVE) }
-    var rotationValue by remember { mutableFloatStateOf(0.0f) }
-    var scaleValue by remember { mutableFloatStateOf(100.0f) }
-
-    // Timeline tracks mock data
-    val tracks = remember {
-        mutableStateListOf(
+    val timelineTracks = remember(project.tracks, fps) {
+        project.tracks.sortedBy { it.zIndex }.map { track ->
             TrackState(
-                id = "track_v1",
-                title = "Video 1",
-                type = TrackType.VIDEO,
-                clips = listOf(
-                    ClipItem(id = "c1", name = "Intro.mp4", startSeconds = 0f, durationSeconds = 6f),
-                    ClipItem(id = "c2", name = "Main_Shot.mov", startSeconds = 6f, durationSeconds = 14f)
-                )
-            ),
-            TrackState(
-                id = "track_v2",
-                title = "Overlay",
-                type = TrackType.VIDEO,
-                clips = listOf(
-                    ClipItem(id = "c3", name = "Logo_Watermark.png", startSeconds = 2f, durationSeconds = 12f)
-                )
-            ),
-            TrackState(
-                id = "track_a1",
-                title = "Audio 1",
-                type = TrackType.AUDIO,
-                clips = listOf(
-                    ClipItem(id = "c4", name = "Background_Music.wav", startSeconds = 0f, durationSeconds = 25f)
-                )
+                id = track.id,
+                title = track.name,
+                type = if (track.type == org.openflow.core.model.TrackType.Audio) {
+                    TimelineTrackType.AUDIO
+                } else {
+                    TimelineTrackType.VIDEO
+                },
+                isVisible = track.isVisible,
+                isLocked = track.isLocked,
+                isMuted = track.isMuted,
+                clips = track.clips.map { clip ->
+                    ClipItem(
+                        id = clip.id,
+                        name = clip.displayName(),
+                        startSeconds = (clip.startFrame / fps).toFloat(),
+                        durationSeconds = (clip.durationFrames / fps).toFloat()
+                    )
+                }
             )
-        )
+        }
     }
 
-    var selectedClipId by remember { mutableStateOf<String?>("c1") }
-
-    fun updateFrame(newFrame: Long) {
-        val totalFrames = (totalDurationSeconds * fps).toLong()
-        currentFrame = newFrame.coerceIn(0L, totalFrames)
-        currentTimeSeconds = (currentFrame / fps).toFloat()
+    val activeKeyframe = remember(project, state.selectedClipId, state.currentFrame) {
+        selectedClip(project, state.selectedClipId)
+            ?.keyframes
+            ?.firstOrNull { it.frame == state.currentFrame }
     }
+    val activeCurve = activeKeyframe?.toBezierCurve() ?: BezierCurve.EaseInOut
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -146,7 +205,23 @@ fun OpenFlowEditingShell() {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // 1. Top Section: Preview Viewport (Takes remaining available space up to 50%)
+            TopEditorBar(
+                projectName = project.name,
+                aspectRatio = activeRatio,
+                canUndo = state.canUndo,
+                canRedo = state.canRedo,
+                canSplit = state.selectedClipId != null,
+                canDelete = state.selectedClipId != null,
+                onAspectRatioCycle = { activeRatio = activeRatio.next() },
+                onUndo = viewModel::undo,
+                onRedo = viewModel::redo,
+                onImportVideo = onImportVideo,
+                onImportAudio = onImportAudio,
+                onSplit = { viewModel.splitSelectedClip() },
+                onDelete = viewModel::deleteSelectedClip,
+                onExport = onExport
+            )
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -155,25 +230,29 @@ fun OpenFlowEditingShell() {
                 PreviewViewport(
                     aspectRatioPreset = activeRatio,
                     showSafeGuides = true,
-                    transformState = transformState,
-                    onTransformChange = { transformState = it },
-                    modifier = Modifier.fillMaxSize()
+                    transformState = transformBoxState,
+                    onTransformChange = { transformBoxState = it },
+                    modifier = Modifier.fillMaxSize(),
+                    videoContent = {
+                        PreviewVideoContent(
+                            transform = state.evaluatedTransform,
+                            viewModel = viewModel
+                        )
+                    }
                 )
             }
 
-            // 2. Middle Section: Transport Controls
             TransportControls(
-                isPlaying = isPlaying,
-                currentFrame = currentFrame,
+                isPlaying = state.isPlaying,
+                currentFrame = state.currentFrame,
                 fps = fps,
-                onPlayPauseToggle = { isPlaying = !isPlaying },
-                onStepPreviousFrame = { updateFrame(currentFrame - 1) },
-                onStepNextFrame = { updateFrame(currentFrame + 1) },
-                onJumpToStart = { updateFrame(0L) },
-                onJumpToEnd = { updateFrame((totalDurationSeconds * fps).toLong()) }
+                onPlayPauseToggle = viewModel::togglePlayPause,
+                onStepPreviousFrame = { viewModel.stepFrame(-1L) },
+                onStepNextFrame = { viewModel.stepFrame(1L) },
+                onJumpToStart = { viewModel.seekToFrame(0L) },
+                onJumpToEnd = { viewModel.seekToFrame(project.durationFrames) }
             )
 
-            // Bottom Panel Tab Selector
             TabRow(
                 selectedTabIndex = selectedTab.ordinal,
                 containerColor = ColorSurfaceContainer,
@@ -186,33 +265,27 @@ fun OpenFlowEditingShell() {
                 },
                 modifier = Modifier.height(48.dp)
             ) {
-                Tab(
-                    selected = selectedTab == BottomPanelTab.TIMELINE,
-                    onClick = { selectedTab = BottomPanelTab.TIMELINE },
-                    text = { Text("Timeline", style = OpenFlowTypography.labelLarge) },
-                    icon = { Icon(Icons.Default.ViewTimeline, contentDescription = null) },
-                    selectedContentColor = ColorPrimary,
-                    unselectedContentColor = ColorOnSurfaceVariant
-                )
-                Tab(
-                    selected = selectedTab == BottomPanelTab.CURVE_EDITOR,
-                    onClick = { selectedTab = BottomPanelTab.CURVE_EDITOR },
-                    text = { Text("Curves", style = OpenFlowTypography.labelLarge) },
-                    icon = { Icon(Icons.Default.AutoGraph, contentDescription = null) },
-                    selectedContentColor = ColorPrimary,
-                    unselectedContentColor = ColorOnSurfaceVariant
-                )
-                Tab(
-                    selected = selectedTab == BottomPanelTab.INSPECTOR,
-                    onClick = { selectedTab = BottomPanelTab.INSPECTOR },
-                    text = { Text("Inspector", style = OpenFlowTypography.labelLarge) },
-                    icon = { Icon(Icons.Default.Tune, contentDescription = null) },
-                    selectedContentColor = ColorPrimary,
-                    unselectedContentColor = ColorOnSurfaceVariant
-                )
+                BottomPanelTab.entries.forEach { tab ->
+                    Tab(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        text = { Text(tab.label(), style = OpenFlowTypography.labelLarge) },
+                        icon = {
+                            Icon(
+                                imageVector = when (tab) {
+                                    BottomPanelTab.TIMELINE -> Icons.Default.ViewTimeline
+                                    BottomPanelTab.CURVE_EDITOR -> Icons.Default.AutoGraph
+                                    BottomPanelTab.INSPECTOR -> Icons.Default.Tune
+                                },
+                                contentDescription = null
+                            )
+                        },
+                        selectedContentColor = ColorPrimary,
+                        unselectedContentColor = ColorOnSurfaceVariant
+                    )
+                }
             }
 
-            // 3. Bottom Section: Timeline, Curve Editor, or Inspector Panel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -221,57 +294,57 @@ fun OpenFlowEditingShell() {
                 when (selectedTab) {
                     BottomPanelTab.TIMELINE -> {
                         TimelineView(
-                            tracks = tracks,
-                            currentTimeSeconds = currentTimeSeconds,
+                            tracks = timelineTracks,
+                            currentTimeSeconds = (state.currentFrame / fps).toFloat(),
                             totalDurationSeconds = totalDurationSeconds,
-                            onSeekSeconds = { sec ->
-                                currentTimeSeconds = sec
-                                currentFrame = (sec * fps).toLong()
+                            onSeekSeconds = { seconds ->
+                                viewModel.seekToFrame((seconds * fps).roundToLong())
                             },
                             fps = fps,
-                            selectedClipId = selectedClipId,
-                            onSelectClip = { selectedClipId = it },
-                            onToggleVisibility = { trackId ->
-                                val index = tracks.indexOfFirst { it.id == trackId }
-                                if (index != -1) {
-                                    tracks[index] = tracks[index].copy(isVisible = !tracks[index].isVisible)
-                                }
+                            selectedClipId = state.selectedClipId,
+                            onSelectClip = viewModel::selectClip,
+                            onToggleVisibility = viewModel::toggleTrackVisibility,
+                            onToggleLock = viewModel::toggleTrackLock,
+                            onToggleMute = viewModel::toggleTrackMute,
+                            onMoveClip = { clipId, startSeconds ->
+                                viewModel.moveClip(clipId, (startSeconds * fps).roundToLong())
                             },
-                            onToggleLock = { trackId ->
-                                val index = tracks.indexOfFirst { it.id == trackId }
-                                if (index != -1) {
-                                    tracks[index] = tracks[index].copy(isLocked = !tracks[index].isLocked)
-                                }
+                            onTrimClip = { clipId, startSeconds, durationSeconds ->
+                                viewModel.trimClip(
+                                    clipId = clipId,
+                                    newStartFrame = (startSeconds * fps).roundToLong().coerceAtLeast(0L),
+                                    newDurationFrames = (durationSeconds * fps).roundToLong().coerceAtLeast(1L)
+                                )
                             },
-                            onToggleMute = { trackId ->
-                                val index = tracks.indexOfFirst { it.id == trackId }
-                                if (index != -1) {
-                                    tracks[index] = tracks[index].copy(isMuted = !tracks[index].isMuted)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
+                            onImportMediaClick = onImportVideo
                         )
                     }
+
                     BottomPanelTab.CURVE_EDITOR -> {
                         BezierCurveCanvas(
-                            curve = bezierCurve,
-                            onCurveChange = { bezierCurve = it },
+                            curve = activeCurve,
+                            onCurveChange = { curve ->
+                                if (activeKeyframe != null) {
+                                    viewModel.updateKeyframeHandles(
+                                        parameterName = activeKeyframe.parameterName,
+                                        handleIn = BezierHandle(curve.p2x, curve.p2y),
+                                        handleOut = BezierHandle(curve.p1x, curve.p1y)
+                                    )
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+
                     BottomPanelTab.INSPECTOR -> {
                         InspectorPanel(
-                            rotation = rotationValue,
-                            onRotationChange = { rotationValue = it },
-                            scale = scaleValue,
-                            onScaleChange = { scaleValue = it },
-                            keyframeState = keyframeState,
-                            onToggleKeyframe = {
-                                keyframeState = when (keyframeState) {
-                                    KeyframeState.INACTIVE -> KeyframeState.ACTIVE
-                                    KeyframeState.ACTIVE -> KeyframeState.INTERPOLATED
-                                    KeyframeState.INTERPOLATED -> KeyframeState.INACTIVE
-                                }
+                            transform = state.evaluatedTransform,
+                            onTransformChange = viewModel::updateTransform,
+                            activeKeyframeParameters = state.activeKeyframeParameters,
+                            animatedParameters = state.animatedParameters,
+                            hasSelectedClip = state.selectedClipId != null,
+                            onToggleKeyframe = { parameterName ->
+                                viewModel.toggleKeyframe(parameterName)
                             }
                         )
                     }
@@ -282,83 +355,139 @@ fun OpenFlowEditingShell() {
 }
 
 @Composable
-private fun InspectorPanel(
-    rotation: Float,
-    onRotationChange: (Float) -> Unit,
-    scale: Float,
-    onScaleChange: (Float) -> Unit,
-    keyframeState: KeyframeState,
-    onToggleKeyframe: () -> Unit
+private fun PreviewVideoContent(
+    transform: Transform,
+    viewModel: ProjectEditorViewModel
 ) {
-    Column(
+    val description = String.format(
+        Locale.US,
+        "rotation=%.2f;scale=%.2f;opacity=%.2f",
+        transform.rotation,
+        transform.scaleX,
+        transform.opacity
+    )
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ColorSurfaceContainer)
-            .padding(16.dp)
+            .testTag("preview_video_content")
+            .semantics { stateDescription = description }
+            .graphicsLayer {
+                translationX = transform.positionX
+                translationY = transform.positionY
+                scaleX = transform.scaleX
+                scaleY = transform.scaleY
+                rotationZ = transform.rotation
+                alpha = transform.opacity
+            }
     ) {
-        Text(
-            text = "Transform Properties",
-            style = OpenFlowTypography.titleMedium,
-            color = ColorOnSurface,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Keyframe",
-                style = OpenFlowTypography.bodySmall,
-                color = ColorOnSurfaceVariant,
-                modifier = Modifier.weight(1f)
+        if (viewModel.hasVideoSurface) {
+            AndroidView(
+                factory = { context ->
+                    SurfaceView(context).also { viewModel.bindVideoSurfaceView(it) }
+                },
+                update = { surfaceView ->
+                    viewModel.bindVideoSurfaceView(surfaceView)
+                },
+                modifier = Modifier.fillMaxSize()
             )
-            DiamondKeyframeToggle(
-                state = keyframeState,
-                onToggle = onToggleKeyframe
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Rotation (°)",
-                style = OpenFlowTypography.bodySmall,
-                color = ColorOnSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            ScrubField(
-                value = rotation,
-                onValueChange = onRotationChange,
-                min = -360f,
-                max = 360f
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Scale (%)",
-                style = OpenFlowTypography.bodySmall,
-                color = ColorOnSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            ScrubField(
-                value = scale,
-                onValueChange = onScaleChange,
-                min = 0f,
-                max = 1000f
+            DisposableEffect(viewModel) {
+                onDispose { viewModel.bindVideoSurfaceView(null) }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ColorSurfaceContainerLowest)
             )
         }
     }
+}
+
+private fun BottomPanelTab.label(): String = when (this) {
+    BottomPanelTab.TIMELINE -> "Timeline"
+    BottomPanelTab.CURVE_EDITOR -> "Curves"
+    BottomPanelTab.INSPECTOR -> "Inspector"
+}
+
+private fun AspectRatioPreset.next(): AspectRatioPreset = when (this) {
+    AspectRatioPreset.RATIO_16_9 -> AspectRatioPreset.RATIO_9_16
+    AspectRatioPreset.RATIO_9_16 -> AspectRatioPreset.RATIO_1_1
+    AspectRatioPreset.RATIO_1_1 -> AspectRatioPreset.RATIO_16_9
+}
+
+private fun selectedClip(project: org.openflow.core.model.Project, clipId: String?): Clip? {
+    if (clipId == null) return null
+    return project.tracks.asSequence()
+        .flatMap { it.clips.asSequence() }
+        .firstOrNull { it.id == clipId }
+}
+
+private fun Clip.displayName(): String {
+    return sourceUri?.substringAfterLast('/')?.substringBefore('?')?.ifBlank { id } ?: id
+}
+
+private fun Keyframe.toBezierCurve(): BezierCurve {
+    val out = handleOut
+    val incoming = handleIn
+    return BezierCurve(
+        p1x = out?.x ?: 0.33f,
+        p1y = out?.y ?: 0f,
+        p2x = incoming?.x ?: 0.67f,
+        p2y = incoming?.y ?: 1f
+    )
+}
+
+private fun importMediaFromUri(
+    context: Context,
+    uri: Uri,
+    type: org.openflow.core.model.TrackType,
+    fps: Double,
+    viewModel: ProjectEditorViewModel
+) {
+    runCatching {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+    }
+    val durationMs = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?: 0L
+        } finally {
+            retriever.release()
+        }
+    }.getOrDefault(0L)
+    val safeFps = fps.coerceAtLeast(1.0)
+    val durationFrames = if (durationMs > 0L) {
+        ((durationMs / 1000.0) * safeFps).toLong().coerceAtLeast(1L)
+    } else {
+        (safeFps * 5.0).toLong().coerceAtLeast(1L)
+    }
+    val displayName = queryDisplayName(context.contentResolver, uri)
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null }
+        ?: "Imported media"
+    viewModel.importMedia(uri.toString(), displayName, durationFrames, type)
+}
+
+private fun queryDisplayName(contentResolver: ContentResolver, uri: Uri): String? {
+    return runCatching {
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
 }
