@@ -228,4 +228,36 @@ class ProjectEditorViewModelTest {
         assertEquals(30f, kf.value, 0.001f)
         assertEquals(30f, viewModel.uiState.value.evaluatedTransform.rotation, 0.001f)
     }
+
+    @Test
+    fun effectsRackAddReorderToggleClampAndRemove() {
+        viewModel.importMedia(
+            uri = "content://media/video/1",
+            name = "Clip.mp4",
+            durationFrames = 90L,
+            type = TrackType.Video
+        )
+        assertTrue(viewModel.availableEffects.any { it.id == "vignette" })
+
+        viewModel.addEffect("vignette")
+        viewModel.addEffect("chromatic_aberration")
+        var effects = viewModel.selectedClip()!!.effects
+        assertEquals(listOf("vignette", "chromatic_aberration"), effects.map { it.id })
+        assertEquals(0.75f, effects.first().parameters["radius"])
+
+        viewModel.updateEffectParameter("vignette", "radius", 5f)
+        effects = viewModel.selectedClip()!!.effects
+        assertEquals(1f, effects.first().parameters["radius"])
+
+        viewModel.toggleEffect("vignette")
+        assertTrue(!viewModel.selectedClip()!!.effects.first().isEnabled)
+
+        viewModel.reorderEffect("vignette", 1)
+        effects = viewModel.selectedClip()!!.effects
+        assertEquals(listOf("chromatic_aberration", "vignette"), effects.map { it.id })
+
+        viewModel.removeEffect("vignette")
+        effects = viewModel.selectedClip()!!.effects
+        assertEquals(listOf("chromatic_aberration"), effects.map { it.id })
+    }
 }

@@ -8,6 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,13 +27,16 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
+import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorSurfaceContainer
 import org.openflow.core.designsystem.DiamondKeyframeToggle
 import org.openflow.core.designsystem.KeyframeState
 import org.openflow.core.designsystem.OpenFlowTypography
 import org.openflow.core.designsystem.ScrubField
+import org.openflow.core.model.Effect
 import org.openflow.core.model.KeyframeEvaluator
 import org.openflow.core.model.Transform
+import org.openflow.core.plugin.PluginManifest
 
 /**
  * InspectorPanel: edits the selected clip transform and toggles per-parameter keyframes.
@@ -37,6 +49,13 @@ fun InspectorPanel(
     animatedParameters: Set<String>,
     hasSelectedClip: Boolean,
     onToggleKeyframe: (String) -> Unit,
+    availableEffects: List<PluginManifest> = emptyList(),
+    effects: List<Effect> = emptyList(),
+    onAddEffect: (String) -> Unit = {},
+    onToggleEffect: (String) -> Unit = {},
+    onRemoveEffect: (String) -> Unit = {},
+    onReorderEffect: (String, Int) -> Unit = { _, _ -> },
+    onEffectParameterChange: (String, String, Float) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -143,6 +162,151 @@ fun InspectorPanel(
                 decimalPlaces = 0,
                 modifier = Modifier.testTag("inspector_${KeyframeEvaluator.OPACITY}_scrub")
             )
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+        Text(
+            text = "Effects Rack",
+            style = OpenFlowTypography.titleMedium,
+            color = ColorOnSurface,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+
+        if (availableEffects.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Add effect",
+                    style = OpenFlowTypography.bodySmall,
+                    color = ColorOnSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                availableEffects.forEach { manifest ->
+                    val alreadyAdded = effects.any { it.id == manifest.id }
+                    IconButton(
+                        onClick = { onAddEffect(manifest.id) },
+                        enabled = hasSelectedClip && !alreadyAdded,
+                        modifier = Modifier.testTag("add_effect_${manifest.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add ${manifest.name}",
+                            tint = if (hasSelectedClip && !alreadyAdded) ColorPrimary else ColorOnSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        if (effects.isEmpty()) {
+            Text(
+                text = "No effects on this clip.",
+                style = OpenFlowTypography.bodySmall,
+                color = ColorOnSurfaceVariant,
+                modifier = Modifier.testTag("effects_empty")
+            )
+        } else {
+            effects.forEachIndexed { index, effect ->
+                val manifest = availableEffects.firstOrNull { it.id == effect.id }
+                EffectRow(
+                    effect = effect,
+                    manifest = manifest,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < effects.lastIndex,
+                    onToggle = { onToggleEffect(effect.id) },
+                    onMoveUp = { onReorderEffect(effect.id, index - 1) },
+                    onMoveDown = { onReorderEffect(effect.id, index + 1) },
+                    onRemove = { onRemoveEffect(effect.id) },
+                    onParameterChange = { key, value ->
+                        onEffectParameterChange(effect.id, key, value)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectRow(
+    effect: Effect,
+    manifest: PluginManifest?,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onToggle: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit,
+    onParameterChange: (String, Float) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .testTag("effect_${effect.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = effect.name,
+                style = OpenFlowTypography.bodyMedium,
+                color = if (effect.isEnabled) ColorOnSurface else ColorOnSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = effect.isEnabled,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.testTag("effect_${effect.id}_toggle")
+            )
+            IconButton(
+                onClick = onMoveUp,
+                enabled = canMoveUp,
+                modifier = Modifier.testTag("effect_${effect.id}_up")
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move ${effect.name} up")
+            }
+            IconButton(
+                onClick = onMoveDown,
+                enabled = canMoveDown,
+                modifier = Modifier.testTag("effect_${effect.id}_down")
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move ${effect.name} down")
+            }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.testTag("effect_${effect.id}_remove")
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = "Remove ${effect.name}")
+            }
+        }
+        manifest?.parameters?.forEach { definition ->
+            val value = effect.parameters[definition.key] ?: definition.default ?: 0f
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = definition.label,
+                    style = OpenFlowTypography.bodySmall,
+                    color = ColorOnSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                ScrubField(
+                    value = value,
+                    onValueChange = { onParameterChange(definition.key, it) },
+                    min = definition.min ?: 0f,
+                    max = definition.max ?: 100f,
+                    decimalPlaces = 2,
+                    modifier = Modifier.testTag("effect_${effect.id}_${definition.key}_scrub")
+                )
+            }
         }
     }
 }

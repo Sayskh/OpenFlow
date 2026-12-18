@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.openflow.core.model.BezierHandle
 import org.openflow.core.model.Clip
+import org.openflow.core.model.Effect
+import org.openflow.core.model.EffectType
 import org.openflow.core.model.InterpolationType
 import org.openflow.core.model.Keyframe
 import org.openflow.core.model.KeyframeEvaluator
@@ -20,6 +22,10 @@ import org.openflow.core.model.ProjectMutations
 import org.openflow.core.model.Track
 import org.openflow.core.model.TrackType
 import org.openflow.core.model.Transform
+import org.openflow.core.plugin.ParameterDefinition
+import org.openflow.core.plugin.PluginManifest
+import org.openflow.core.plugin.PluginRegistry
+import org.openflow.core.plugin.PluginType
 import org.openflow.engine.media.PlaybackState
 import org.openflow.engine.media.PlayerController
 import java.util.UUID
@@ -45,6 +51,12 @@ class ProjectEditorViewModel(
 
     private val undoStack = ArrayDeque<Project>()
     private val redoStack = ArrayDeque<Project>()
+    private val pluginRegistry: PluginRegistry = PluginRegistry().apply {
+        discoverBuiltInPlugins()
+    }
+
+    val availableEffects: List<PluginManifest>
+        get() = pluginRegistry.plugins.value.filter { it.type == PluginType.ShaderEffect }
 
     private val initialProject = repository.load() ?: defaultProject()
     private val _uiState = MutableStateFlow(buildState(initialProject, null, 0L))
@@ -213,6 +225,89 @@ class ProjectEditorViewModel(
             clip.copy(transform = transform, keyframes = updatedKeyframes)
         }
         applyProjectChange(updated)
+    }
+
+    fun addEffect(pluginId: String) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val manifest = pluginRegistry.getPlugin(pluginId) ?: return
+        if (manifest.type != PluginType.ShaderEffect) return
+        if (findClip(_uiState.value.project, clipId)?.effects?.any { it.id == pluginId } == true) return
+        val effect = Effect(
+            id = manifest.id,
+            name = manifest.name,
+            type = EffectType.Shader,
+            parameters = manifest.parameters.mapNotNull { definition ->
+                definition.default?.let { definition.key to it }
+            }.toMap()
+        )
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            clip.copy(effects = clip.effects + effect)
+        }
+        applyProjectChange(updated)
+    }
+
+    fun removeEffect(effectId: String) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            clip.copy(effects = clip.effects.filterNot { it.id == effectId })
+        }
+        applyProjectChange(updated)
+    }
+
+    fun toggleEffect(effectId: String) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            clip.copy(
+                effects = clip.effects.map { effect ->
+                    if (effect.id == effectId) effect.copy(isEnabled = !effect.isEnabled) else effect
+                }
+            )
+        }
+        applyProjectChange(updated)
+    }
+
+    fun reorderEffect(effectId: String, toIndex: Int) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            val fromIndex = clip.effects.indexOfFirst { it.id == effectId }
+            if (fromIndex < 0) return@updateClip clip
+            val target = toIndex.coerceIn(0, clip.effects.lastIndex)
+            if (target == fromIndex) return@updateClip clip
+            val effects = clip.effects.toMutableList()
+            val moved = effects.removeAt(fromIndex)
+            effects.add(target, moved)
+            clip.copy(effects = effects)
+        }
+        applyProjectChange(updated)
+    }
+
+    fun updateEffectParameter(effectId: String, key: String, value: Float) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val definition = pluginRegistry.getPlugin(effectId)?.parameters?.firstOrNull { it.key == key }
+        val clamped = definition?.let { clampParameter(it, value) } ?: value
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            clip.copy(
+                effects = clip.effects.map { effect ->
+                    if (effect.id == effectId) {
+                        effect.copy(parameters = effect.parameters + (key to clamped))
+                    } else {
+                        effect
+                    }
+                }
+            )
+        }
+        applyProjectChange(updated)
+    }
+
+    private fun clampParameter(definition: ParameterDefinition, value: Float): Float {
+        val min = definition.min
+        val max = definition.max
+        return when {
+            min != null && max != null -> value.coerceIn(min, max)
+            min != null -> value.coerceAtLeast(min)
+            max != null -> value.coerceAtMost(max)
+            else -> value
+        }
     }
 
     fun toggleTrackVisibility(trackId: String) {

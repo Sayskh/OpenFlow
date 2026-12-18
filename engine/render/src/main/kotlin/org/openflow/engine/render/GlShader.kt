@@ -102,6 +102,14 @@ class GlShader(
     }
 
     companion object {
+        /** Compiles a normalized shader descriptor, including ES3 plugin shaders. */
+        fun fromDescriptor(descriptor: ShaderDescriptor): GlShader {
+            return GlShader(
+                vertexSource = descriptor.vertexSource,
+                fragmentSource = ShaderEffectRegistry.normalizeFragmentSource(descriptor.fragmentSource)
+            )
+        }
+
         fun fromResources(
             vertexStream: InputStream,
             fragmentStream: InputStream

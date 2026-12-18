@@ -195,6 +195,9 @@ fun OpenFlowEditingShell(
             ?.firstOrNull { it.frame == state.currentFrame }
     }
     val activeCurve = activeKeyframe?.toBezierCurve() ?: BezierCurve.EaseInOut
+    val selectedClipEffects = remember(project, state.selectedClipId) {
+        selectedClip(project, state.selectedClipId)?.effects ?: emptyList()
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -345,7 +348,14 @@ fun OpenFlowEditingShell(
                             hasSelectedClip = state.selectedClipId != null,
                             onToggleKeyframe = { parameterName ->
                                 viewModel.toggleKeyframe(parameterName)
-                            }
+                            },
+                            availableEffects = viewModel.availableEffects,
+                            effects = selectedClipEffects,
+                            onAddEffect = viewModel::addEffect,
+                            onToggleEffect = viewModel::toggleEffect,
+                            onRemoveEffect = viewModel::removeEffect,
+                            onReorderEffect = viewModel::reorderEffect,
+                            onEffectParameterChange = viewModel::updateEffectParameter
                         )
                     }
                 }
