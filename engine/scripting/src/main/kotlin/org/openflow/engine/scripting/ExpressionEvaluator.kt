@@ -4,6 +4,14 @@ import org.openflow.core.common.CubicBezier
 import kotlin.math.*
 
 /**
+ * Result of evaluating an expression with syntax diagnostics.
+ */
+sealed interface ExpressionEvalResult {
+    data class Success(val value: Double, val evalTimeNanos: Long) : ExpressionEvalResult
+    data class Error(val message: String, val position: Int) : ExpressionEvalResult
+}
+
+/**
  * Interface for evaluating procedural expressions on animation parameters.
  */
 interface ExpressionEvaluator {
@@ -13,14 +21,22 @@ interface ExpressionEvaluator {
         value: Double,
         variables: Map<String, Double> = emptyMap()
     ): Double
+
+    fun evaluateChecked(
+        expression: String,
+        time: Double,
+        value: Double,
+        variables: Map<String, Double> = emptyMap()
+    ): ExpressionEvalResult
 }
 
 /**
  * Pure Kotlin parser and evaluator supporting standard After Effects-style expressions.
- * Built-in variables: `time`, `value`.
+ * Built-in variables: `time`, `value`, `PI`, `E`, plus optional variables map.
  * Built-in functions: `wiggle(freq, amp, [time])`, `linear(t, tMin, tMax, val1, val2)`,
  * `ease(t, tMin, tMax, val1, val2)`, `clamp(val, min, max)`, `sin(x)`, `cos(x)`,
- * `tan(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`, `pow(base, exp)`, `sqrt(x)`.
+ * `tan(x)`, `abs(x)`, `min(a, b)`, `max(a, b)`, `pow(base, exp)`, `sqrt(x)`, `exp(x)`,
+ * `floor(x)`, `ceil(x)`, `round(x)`. `Math.` prefixes (e.g. `Math.sin`, `Math.PI`) are accepted.
  */
 class PureKotlinExpressionEvaluator : ExpressionEvaluator {
 
@@ -30,16 +46,45 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
         value: Double,
         variables: Map<String, Double>
     ): Double {
+        return when (val result = evaluateChecked(expression, time, value, variables)) {
+            is ExpressionEvalResult.Success -> result.value
+            is ExpressionEvalResult.Error -> 0.0
+        }
+    }
+
+    override fun evaluateChecked(
+        expression: String,
+        time: Double,
+        value: Double,
+        variables: Map<String, Double>
+    ): ExpressionEvalResult {
         val sanitized = expression.trim()
-        if (sanitized.isEmpty()) return value
+        if (sanitized.isEmpty()) {
+            return ExpressionEvalResult.Success(value = value, evalTimeNanos = 0L)
+        }
 
-        val context = HashMap<String, Double>(variables)
-        context["time"] = time
-        context["value"] = value
+        return try {
+            val startNanos = System.nanoTime()
+            val tokens = tokenize(sanitized)
+            val context = HashMap<String, Double>(variables)
+            context["time"] = time
+            context["value"] = value
+            context["PI"] = PI
+            context["E"] = E
+            context["tau"] = 2.0 * PI
 
-        val tokens = tokenize(sanitized)
-        val parser = Parser(tokens, context, time)
-        return parser.parseExpression()
+            val parser = Parser(tokens, context, time, sanitized.length)
+            val result = parser.parse()
+            ExpressionEvalResult.Success(
+                value = result,
+                evalTimeNanos = System.nanoTime() - startNanos
+            )
+        } catch (e: ExpressionSyntaxException) {
+            ExpressionEvalResult.Error(
+                message = e.message ?: "Syntax error",
+                position = e.position
+            )
+        }
     }
 
     private fun tokenize(input: String): List<Token> {
@@ -47,10 +92,10 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
         var i = 0
         while (i < input.length) {
             val c = input[i]
+            val start = i
             when {
                 c.isWhitespace() -> i++
                 c.isDigit() || (c == '.' && i + 1 < input.length && input[i + 1].isDigit()) -> {
-                    val start = i
                     var hasDot = false
                     while (i < input.length && (input[i].isDigit() || input[i] == '.')) {
                         if (input[i] == '.') {
@@ -59,64 +104,103 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
                         }
                         i++
                     }
-                    tokens.add(Token.Number(input.substring(start, i).toDouble()))
+                    val number = input.substring(start, i).toDoubleOrNull()
+                        ?: throw ExpressionSyntaxException("Invalid number", start)
+                    tokens.add(Token(TokenType.NUMBER, start, number = number))
                 }
                 c.isLetter() || c == '_' || c == '$' -> {
-                    val start = i
-                    while (i < input.length && (input[i].isLetterOrDigit() || input[i] == '_' || input[i] == '$')) {
+                    val name = readIdentifier(input, start).also { i = it.second }.first
+                    if (name == "Math" && i < input.length && input[i] == '.') {
+                        val memberStart = i
                         i++
+                        if (i >= input.length || !(input[i].isLetter() || input[i] == '_')) {
+                            throw ExpressionSyntaxException("Expected Math member name", memberStart)
+                        }
+                        val (memberName, nextIndex) = readIdentifier(input, i)
+                        i = nextIndex
+                        tokens.add(Token(TokenType.IDENTIFIER, start, text = memberName))
+                    } else {
+                        tokens.add(Token(TokenType.IDENTIFIER, start, text = name))
                     }
-                    tokens.add(Token.Identifier(input.substring(start, i)))
                 }
-                c == '+' -> { tokens.add(Token.Plus); i++ }
-                c == '-' -> { tokens.add(Token.Minus); i++ }
-                c == '*' -> { tokens.add(Token.Multiply); i++ }
-                c == '/' -> { tokens.add(Token.Divide); i++ }
-                c == '%' -> { tokens.add(Token.Modulo); i++ }
-                c == '(' -> { tokens.add(Token.LParen); i++ }
-                c == ')' -> { tokens.add(Token.RParen); i++ }
-                c == ',' -> { tokens.add(Token.Comma); i++ }
-                c == ';' -> { i++ } // Statement terminator ignored in expression
-                else -> i++ // Skip unknown symbol
+                c == '+' -> tokens.add(Token(TokenType.PLUS, start)).also { i++ }
+                c == '-' -> tokens.add(Token(TokenType.MINUS, start)).also { i++ }
+                c == '*' -> tokens.add(Token(TokenType.MULTIPLY, start)).also { i++ }
+                c == '/' && i + 1 < input.length && input[i + 1] == '/' -> {
+                    while (i < input.length && input[i] != '\n') i++
+                }
+                c == '/' && i + 1 < input.length && input[i + 1] == '*' -> {
+                    val commentEnd = input.indexOf("*/", start + 2)
+                    if (commentEnd < 0) {
+                        throw ExpressionSyntaxException("Unterminated block comment", start)
+                    }
+                    i = commentEnd + 2
+                }
+                c == '/' -> tokens.add(Token(TokenType.DIVIDE, start)).also { i++ }
+                c == '%' -> tokens.add(Token(TokenType.MODULO, start)).also { i++ }
+                c == '(' -> tokens.add(Token(TokenType.LPAREN, start)).also { i++ }
+                c == ')' -> tokens.add(Token(TokenType.RPAREN, start)).also { i++ }
+                c == ',' -> tokens.add(Token(TokenType.COMMA, start)).also { i++ }
+                c == ';' -> i++ // Statement terminator ignored in expression
+                else -> throw ExpressionSyntaxException("Unexpected character '$c'", start)
             }
         }
         return tokens
     }
 
-    private sealed interface Token {
-        data class Number(val value: Double) : Token
-        data class Identifier(val name: String) : Token
-        data object Plus : Token
-        data object Minus : Token
-        data object Multiply : Token
-        data object Divide : Token
-        data object Modulo : Token
-        data object LParen : Token
-        data object RParen : Token
-        data object Comma : Token
+    private fun readIdentifier(input: String, start: Int): Pair<String, Int> {
+        var i = start
+        while (i < input.length && (input[i].isLetterOrDigit() || input[i] == '_' || input[i] == '$')) {
+            i++
+        }
+        return input.substring(start, i) to i
     }
+
+    private enum class TokenType {
+        NUMBER, IDENTIFIER, PLUS, MINUS, MULTIPLY, DIVIDE, MODULO, LPAREN, RPAREN, COMMA
+    }
+
+    private data class Token(
+        val type: TokenType,
+        val position: Int,
+        val number: Double = 0.0,
+        val text: String = ""
+    )
+
+    private class ExpressionSyntaxException(message: String, val position: Int) : Exception(message)
 
     private class Parser(
         private val tokens: List<Token>,
         private val context: Map<String, Double>,
-        private val currentTime: Double
+        private val currentTime: Double,
+        private val sourceLength: Int
     ) {
         private var pos = 0
 
-        fun parseExpression(): Double = parseAdditive()
+        fun parse(): Double {
+            if (tokens.isEmpty()) return context["value"] ?: 0.0
+            val result = parseExpression()
+            val leftover = peek()
+            if (leftover != null) {
+                throw ExpressionSyntaxException("Unexpected token", leftover.position)
+            }
+            return result
+        }
 
         private fun peek(): Token? = if (pos < tokens.size) tokens[pos] else null
         private fun consume(): Token = tokens[pos++]
 
+        private fun parseExpression(): Double = parseAdditive()
+
         private fun parseAdditive(): Double {
             var left = parseMultiplicative()
             while (true) {
-                when (peek()) {
-                    is Token.Plus -> {
+                when (peek()?.type) {
+                    TokenType.PLUS -> {
                         consume()
                         left += parseMultiplicative()
                     }
-                    is Token.Minus -> {
+                    TokenType.MINUS -> {
                         consume()
                         left -= parseMultiplicative()
                     }
@@ -128,17 +212,17 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
         private fun parseMultiplicative(): Double {
             var left = parseUnary()
             while (true) {
-                when (peek()) {
-                    is Token.Multiply -> {
+                when (peek()?.type) {
+                    TokenType.MULTIPLY -> {
                         consume()
                         left *= parseUnary()
                     }
-                    is Token.Divide -> {
+                    TokenType.DIVIDE -> {
                         consume()
                         val right = parseUnary()
                         left = if (right != 0.0) left / right else 0.0
                     }
-                    is Token.Modulo -> {
+                    TokenType.MODULO -> {
                         consume()
                         val right = parseUnary()
                         left = if (right != 0.0) left % right else 0.0
@@ -149,12 +233,12 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
         }
 
         private fun parseUnary(): Double {
-            return when (peek()) {
-                is Token.Plus -> {
+            return when (peek()?.type) {
+                TokenType.PLUS -> {
                     consume()
                     parseUnary()
                 }
-                is Token.Minus -> {
+                TokenType.MINUS -> {
                     consume()
                     -parseUnary()
                 }
@@ -163,40 +247,53 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
         }
 
         private fun parsePrimary(): Double {
-            return when (val token = peek()) {
-                is Token.Number -> {
+            val token = peek()
+                ?: throw ExpressionSyntaxException("Unexpected end of expression", sourceLength)
+            return when (token.type) {
+                TokenType.NUMBER -> {
                     consume()
-                    token.value
+                    token.number
                 }
-                is Token.Identifier -> {
+                TokenType.IDENTIFIER -> {
                     consume()
-                    if (peek() is Token.LParen) {
-                        parseFunctionCall(token.name)
+                    if (peek()?.type == TokenType.LPAREN) {
+                        parseFunctionCall(token.text)
                     } else {
-                        context[token.name] ?: 0.0
+                        context[token.text] ?: 0.0
                     }
                 }
-                is Token.LParen -> {
+                TokenType.LPAREN -> {
                     consume()
                     val result = parseExpression()
-                    if (peek() is Token.RParen) consume()
+                    expect(TokenType.RPAREN, "Expected ')'")
                     result
                 }
-                else -> 0.0
+                else -> throw ExpressionSyntaxException("Unexpected token", token.position)
             }
+        }
+
+        private fun expect(type: TokenType, message: String) {
+            val token = peek()
+            if (token == null) {
+                throw ExpressionSyntaxException(message, sourceLength)
+            }
+            if (token.type != type) {
+                throw ExpressionSyntaxException(message, token.position)
+            }
+            consume()
         }
 
         private fun parseFunctionCall(name: String): Double {
             consume() // consume '('
             val args = mutableListOf<Double>()
-            if (peek() !is Token.RParen) {
+            if (peek()?.type != TokenType.RPAREN) {
                 args.add(parseExpression())
-                while (peek() is Token.Comma) {
+                while (peek()?.type == TokenType.COMMA) {
                     consume() // consume ','
                     args.add(parseExpression())
                 }
             }
-            if (peek() is Token.RParen) consume() // consume ')'
+            expect(TokenType.RPAREN, "Expected ')'")
 
             return evaluateBuiltin(name.lowercase(), args)
         }
@@ -260,6 +357,7 @@ class PureKotlinExpressionEvaluator : ExpressionEvaluator {
                 "tan" -> tan(args.getOrElse(0) { 0.0 })
                 "abs" -> abs(args.getOrElse(0) { 0.0 })
                 "sqrt" -> sqrt(args.getOrElse(0) { 0.0 }.coerceAtLeast(0.0))
+                "exp" -> exp(args.getOrElse(0) { 0.0 })
                 "pow" -> args.getOrElse(0) { 0.0 }.pow(args.getOrElse(1) { 1.0 })
                 "min" -> min(args.getOrElse(0) { 0.0 }, args.getOrElse(1) { 0.0 })
                 "max" -> max(args.getOrElse(0) { 0.0 }, args.getOrElse(1) { 0.0 })

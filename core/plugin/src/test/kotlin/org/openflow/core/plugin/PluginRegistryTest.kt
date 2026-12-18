@@ -3,6 +3,8 @@ package org.openflow.core.plugin
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import org.openflow.engine.scripting.ExpressionEvalResult
+import org.openflow.engine.scripting.PureKotlinExpressionEvaluator
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -101,8 +103,15 @@ class PluginRegistryTest {
         assertEquals(PluginType.ExpressionPreset, bounce.type)
         val bounceExpr = registry.getExpressionSource("inertia_bounce")
         assertNotNull(bounceExpr)
-        assertTrue(bounceExpr.contains("function evaluate"))
-        assertTrue(bounceExpr.contains("Math.sin(t * w)"))
+        assertTrue(bounceExpr.contains("exp(decay * time)"))
+        val evaluated = PureKotlinExpressionEvaluator().evaluateChecked(
+            expression = bounceExpr,
+            time = 0.25,
+            value = 10.0,
+            variables = mapOf("velocity" to 1.0, "amp" to 0.05, "freq" to 4.0, "decay" to 2.0)
+        )
+        assertTrue(evaluated is ExpressionEvalResult.Success)
+        assertTrue(evaluated.value.isFinite())
 
         // Cross-type source retrieval should fail/return null
         assertNull(registry.getShaderSource("inertia_bounce"))
