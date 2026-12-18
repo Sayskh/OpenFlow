@@ -260,4 +260,34 @@ class ProjectEditorViewModelTest {
         effects = viewModel.selectedClip()!!.effects
         assertEquals(listOf("chromatic_aberration"), effects.map { it.id })
     }
+
+    @Test
+    fun updateClipExpressionPersistsReplacesAndClearsByParameterTarget() {
+        viewModel.importMedia(
+            uri = "content://media/video/1",
+            name = "Clip.mp4",
+            durationFrames = 90L,
+            type = TrackType.Video
+        )
+        viewModel.updateClipExpression("rotation", "  time * 2  ")
+        var expressions = viewModel.selectedClip()!!.expressions
+        assertEquals(1, expressions.size)
+        assertEquals("rotation", expressions.single().parameterTarget)
+        assertEquals("time * 2", expressions.single().expression)
+        assertTrue(expressions.single().isEnabled)
+
+        viewModel.updateClipExpression("position_x", "value + 10")
+        expressions = viewModel.selectedClip()!!.expressions
+        assertEquals(2, expressions.size)
+        assertEquals("value + 10", expressions.first { it.parameterTarget == "position_x" }.expression)
+
+        viewModel.updateClipExpression("rotation", "value + 1")
+        expressions = viewModel.selectedClip()!!.expressions
+        assertEquals(2, expressions.size)
+        assertEquals("value + 1", expressions.first { it.parameterTarget == "rotation" }.expression)
+
+        viewModel.updateClipExpression("rotation", "   ")
+        expressions = viewModel.selectedClip()!!.expressions
+        assertEquals(listOf("position_x"), expressions.map { it.parameterTarget })
+    }
 }

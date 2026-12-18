@@ -14,6 +14,7 @@ import org.openflow.core.model.BezierHandle
 import org.openflow.core.model.Clip
 import org.openflow.core.model.Effect
 import org.openflow.core.model.EffectType
+import org.openflow.core.model.Expression
 import org.openflow.core.model.InterpolationType
 import org.openflow.core.model.Keyframe
 import org.openflow.core.model.KeyframeEvaluator
@@ -308,6 +309,26 @@ class ProjectEditorViewModel(
             max != null -> value.coerceAtMost(max)
             else -> value
         }
+    }
+
+    fun updateClipExpression(parameterName: String, expressionScript: String) {
+        val clipId = _uiState.value.selectedClipId ?: return
+        val trimmed = expressionScript.trim()
+        val updated = updateClip(_uiState.value.project, clipId) { clip ->
+            val remaining = clip.expressions.filterNot { it.parameterTarget == parameterName }
+            val nextExpressions = if (trimmed.isEmpty()) {
+                remaining
+            } else {
+                val existing = clip.expressions.firstOrNull { it.parameterTarget == parameterName }
+                remaining + Expression(
+                    parameterTarget = parameterName,
+                    expression = trimmed,
+                    isEnabled = existing?.isEnabled ?: true
+                )
+            }
+            clip.copy(expressions = nextExpressions)
+        }
+        applyProjectChange(updated)
     }
 
     fun toggleTrackVisibility(trackId: String) {

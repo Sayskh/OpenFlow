@@ -40,7 +40,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -48,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.openflow.core.designsystem.ColorPrimary
@@ -68,6 +72,7 @@ import org.openflow.editor.TopEditorBar
 import org.openflow.engine.media.createPlayerController
 import org.openflow.feature.curve_editor.BezierCurve
 import org.openflow.feature.curve_editor.BezierCurveCanvas
+import org.openflow.feature.expression_editor.ExpressionEditorSheet
 import org.openflow.feature.preview.AspectRatioPreset
 import org.openflow.feature.preview.PreviewViewport
 import org.openflow.feature.preview.TransformBoxState
@@ -163,6 +168,7 @@ fun OpenFlowEditingShell(
     var activeRatio by remember { mutableStateOf(AspectRatioPreset.RATIO_16_9) }
     var transformBoxState by remember { mutableStateOf(TransformBoxState()) }
     var selectedTab by remember { mutableStateOf(BottomPanelTab.TIMELINE) }
+    var editingExpressionParameter by remember { mutableStateOf<String?>(null) }
 
     val timelineTracks = remember(project.tracks, fps) {
         project.tracks.sortedBy { it.zIndex }.map { track ->
@@ -197,6 +203,9 @@ fun OpenFlowEditingShell(
     val activeCurve = activeKeyframe?.toBezierCurve() ?: BezierCurve.EaseInOut
     val selectedClipEffects = remember(project, state.selectedClipId) {
         selectedClip(project, state.selectedClipId)?.effects ?: emptyList()
+    }
+    val selectedClipExpressions = remember(project, state.selectedClipId) {
+        selectedClip(project, state.selectedClipId)?.expressions ?: emptyList()
     }
 
     Scaffold(
@@ -355,9 +364,45 @@ fun OpenFlowEditingShell(
                             onToggleEffect = viewModel::toggleEffect,
                             onRemoveEffect = viewModel::removeEffect,
                             onReorderEffect = viewModel::reorderEffect,
-                            onEffectParameterChange = viewModel::updateEffectParameter
+                            onEffectParameterChange = viewModel::updateEffectParameter,
+                            parameterExpressions = selectedClipExpressions
+                                .map { it.parameterTarget }
+                                .toSet(),
+                            onEditExpression = { parameter ->
+                                editingExpressionParameter = parameter
+                            }
                         )
                     }
+                }
+            }
+        }
+
+        val editingParameter = editingExpressionParameter
+        if (editingParameter != null) {
+            val initialExpression = selectedClipExpressions
+                .firstOrNull { it.parameterTarget == editingParameter }
+                ?.expression
+                ?: ""
+            Dialog(
+                onDismissRequest = { editingExpressionParameter = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ExpressionEditorSheet(
+                        parameterName = editingParameter,
+                        initialExpression = initialExpression,
+                        onApply = { expression ->
+                            viewModel.updateClipExpression(editingParameter, expression)
+                            editingExpressionParameter = null
+                        },
+                        onDismiss = { editingExpressionParameter = null }
+                    )
                 }
             }
         }

@@ -1,8 +1,11 @@
 package org.openflow.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,9 +21,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -28,11 +33,13 @@ import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorPrimary
+import org.openflow.core.designsystem.ColorSecondary
 import org.openflow.core.designsystem.ColorSurfaceContainer
 import org.openflow.core.designsystem.DiamondKeyframeToggle
 import org.openflow.core.designsystem.KeyframeState
 import org.openflow.core.designsystem.OpenFlowTypography
 import org.openflow.core.designsystem.ScrubField
+import org.openflow.core.designsystem.TextStyleExpression
 import org.openflow.core.model.Effect
 import org.openflow.core.model.KeyframeEvaluator
 import org.openflow.core.model.Transform
@@ -56,6 +63,8 @@ fun InspectorPanel(
     onRemoveEffect: (String) -> Unit = {},
     onReorderEffect: (String, Int) -> Unit = { _, _ -> },
     onEffectParameterChange: (String, String, Float) -> Unit = { _, _, _ -> },
+    parameterExpressions: Set<String> = emptySet(),
+    onEditExpression: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -78,7 +87,9 @@ fun InspectorPanel(
             keyframeLabel = "rotation",
             state = keyframeState(KeyframeEvaluator.ROTATION, activeKeyframeParameters, animatedParameters),
             hasSelectedClip = hasSelectedClip,
-            onToggleKeyframe = onToggleKeyframe
+            onToggleKeyframe = onToggleKeyframe,
+            hasExpression = KeyframeEvaluator.ROTATION in parameterExpressions,
+            onEditExpression = onEditExpression
         ) {
             ScrubField(
                 value = transform.rotation,
@@ -97,7 +108,9 @@ fun InspectorPanel(
             keyframeLabel = "scale",
             state = keyframeState(KeyframeEvaluator.SCALE_X, activeKeyframeParameters, animatedParameters),
             hasSelectedClip = hasSelectedClip,
-            onToggleKeyframe = onToggleKeyframe
+            onToggleKeyframe = onToggleKeyframe,
+            hasExpression = KeyframeEvaluator.SCALE_X in parameterExpressions,
+            onEditExpression = onEditExpression
         ) {
             ScrubField(
                 value = scalePercent,
@@ -118,7 +131,9 @@ fun InspectorPanel(
             keyframeLabel = "position X",
             state = keyframeState(KeyframeEvaluator.POSITION_X, activeKeyframeParameters, animatedParameters),
             hasSelectedClip = hasSelectedClip,
-            onToggleKeyframe = onToggleKeyframe
+            onToggleKeyframe = onToggleKeyframe,
+            hasExpression = KeyframeEvaluator.POSITION_X in parameterExpressions,
+            onEditExpression = onEditExpression
         ) {
             ScrubField(
                 value = transform.positionX,
@@ -134,7 +149,9 @@ fun InspectorPanel(
             keyframeLabel = "position Y",
             state = keyframeState(KeyframeEvaluator.POSITION_Y, activeKeyframeParameters, animatedParameters),
             hasSelectedClip = hasSelectedClip,
-            onToggleKeyframe = onToggleKeyframe
+            onToggleKeyframe = onToggleKeyframe,
+            hasExpression = KeyframeEvaluator.POSITION_Y in parameterExpressions,
+            onEditExpression = onEditExpression
         ) {
             ScrubField(
                 value = transform.positionY,
@@ -150,7 +167,9 @@ fun InspectorPanel(
             keyframeLabel = "opacity",
             state = keyframeState(KeyframeEvaluator.OPACITY, activeKeyframeParameters, animatedParameters),
             hasSelectedClip = hasSelectedClip,
-            onToggleKeyframe = onToggleKeyframe
+            onToggleKeyframe = onToggleKeyframe,
+            hasExpression = KeyframeEvaluator.OPACITY in parameterExpressions,
+            onEditExpression = onEditExpression
         ) {
             ScrubField(
                 value = transform.opacity * 100f,
@@ -319,6 +338,8 @@ private fun InspectorRow(
     state: KeyframeState,
     hasSelectedClip: Boolean,
     onToggleKeyframe: (String) -> Unit,
+    hasExpression: Boolean,
+    onEditExpression: (String) -> Unit,
     field: @Composable () -> Unit
 ) {
     Row(
@@ -331,9 +352,32 @@ private fun InspectorRow(
             text = label,
             style = OpenFlowTypography.bodySmall,
             color = ColorOnSurfaceVariant,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(parameterName, hasSelectedClip) {
+                    detectTapGestures(
+                        onLongPress = {
+                            if (hasSelectedClip) onEditExpression(parameterName)
+                        }
+                    )
+                }
+                .testTag("expression_longpress_$parameterName")
         )
         field()
+        TextButton(
+            onClick = { onEditExpression(parameterName) },
+            enabled = hasSelectedClip,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier
+                .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
+                .testTag("expression_$parameterName")
+        ) {
+            Text(
+                text = "fx",
+                style = TextStyleExpression,
+                color = if (hasSelectedClip && hasExpression) ColorSecondary else ColorOnSurfaceVariant
+            )
+        }
         DiamondKeyframeToggle(
             state = state,
             onToggle = { onToggleKeyframe(parameterName) },

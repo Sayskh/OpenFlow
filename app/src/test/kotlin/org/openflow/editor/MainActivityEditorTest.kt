@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -206,6 +208,27 @@ class MainActivityEditorTest {
         assertEquals(InterpolationType.Bezier, keyframe.interpolationType)
         assertEquals(BezierHandle(0.25f, 0.1f), keyframe.handleIn)
         assertEquals(BezierHandle(0.75f, 0.9f), keyframe.handleOut)
+    }
+
+    @Test
+    fun expressionEditorAppliesExpressionToSelectedClip() {
+        viewModel.importMedia("content://video/demo.mp4", "demo.mp4", 300L, TrackType.Video)
+        setEditorContent()
+
+        composeRule.onNodeWithText("Inspector").performClick()
+        composeRule.onNodeWithTag("expression_${KeyframeEvaluator.ROTATION}").performClick()
+        composeRule.onNodeWithTag("expression_input").performTextReplacement("time * 2")
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("[Console: OK]", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("expression_apply").performClick()
+        composeRule.waitForIdle()
+
+        val clip = viewModel.selectedClip()!!
+        assertEquals(1, clip.expressions.size)
+        assertEquals(KeyframeEvaluator.ROTATION, clip.expressions.single().parameterTarget)
+        assertEquals("time * 2", clip.expressions.single().expression)
     }
 
     @Test

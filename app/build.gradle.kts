@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":feature:preview"))
     implementation(project(":feature:timeline"))
     implementation(project(":feature:curve-editor"))
+    implementation(project(":feature:expression-editor"))
     implementation(project(":engine:media"))
     implementation(project(":engine:render"))
     implementation(project(":engine:scripting"))
