@@ -31,11 +31,17 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
+    implementation(project(":engine:render"))
+    implementation(project(":core:plugin"))
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.transformer)
@@ -46,5 +52,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(kotlin("test"))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(project(":engine:render"))
 }

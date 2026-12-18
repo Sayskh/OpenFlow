@@ -6,6 +6,8 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.provider.OpenableColumns
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
@@ -73,6 +75,8 @@ import org.openflow.engine.media.createPlayerController
 import org.openflow.feature.curve_editor.BezierCurve
 import org.openflow.feature.curve_editor.BezierCurveCanvas
 import org.openflow.feature.expression_editor.ExpressionEditorSheet
+import org.openflow.feature.export.ExportSheet
+import org.openflow.feature.export.Media3ExportEngine
 import org.openflow.feature.preview.AspectRatioPreset
 import org.openflow.feature.preview.PreviewViewport
 import org.openflow.feature.preview.TransformBoxState
@@ -169,6 +173,18 @@ fun OpenFlowEditingShell(
     var transformBoxState by remember { mutableStateOf(TransformBoxState()) }
     var selectedTab by remember { mutableStateOf(BottomPanelTab.TIMELINE) }
     var editingExpressionParameter by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val exportEngine = remember { Media3ExportEngine(context) }
+    val exportProgress by exportEngine.progress.collectAsState()
+    var showExportSheet by remember { mutableStateOf(false) }
+    val exportFreeBytes = remember(showExportSheet) {
+        if (!showExportSheet) {
+            0L
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+            runCatching { StatFs(dir.absolutePath).availableBytes }.getOrDefault(0L)
+        }
+    }
 
     val timelineTracks = remember(project.tracks, fps) {
         project.tracks.sortedBy { it.zIndex }.map { track ->
@@ -231,7 +247,11 @@ fun OpenFlowEditingShell(
                 onImportAudio = onImportAudio,
                 onSplit = { viewModel.splitSelectedClip() },
                 onDelete = viewModel::deleteSelectedClip,
-                onExport = onExport
+                onExport = {
+                    onExport()
+                    exportEngine.reset()
+                    showExportSheet = true
+                }
             )
 
             Box(
@@ -402,6 +422,38 @@ fun OpenFlowEditingShell(
                             editingExpressionParameter = null
                         },
                         onDismiss = { editingExpressionParameter = null }
+                    )
+                }
+            }
+        }
+
+        if (showExportSheet) {
+            Dialog(
+                onDismissRequest = {
+                    if (!exportProgress.isExporting) {
+                        showExportSheet = false
+                        exportEngine.reset()
+                    }
+                },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ExportSheet(
+                        durationSeconds = totalDurationSeconds.toDouble(),
+                        freeBytes = exportFreeBytes,
+                        progress = exportProgress,
+                        onStartExport = { config -> exportEngine.start(project, config) },
+                        onCancelExport = { exportEngine.cancel() },
+                        onDismiss = {
+                            showExportSheet = false
+                            exportEngine.reset()
+                        }
                     )
                 }
             }

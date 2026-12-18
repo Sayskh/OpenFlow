@@ -126,6 +126,18 @@ class MainActivityEditorTest {
     }
 
     @Test
+    fun exportButtonOpensExportSheet() {
+        var exportClicks = 0
+        setEditorContent(onExport = { exportClicks++ })
+
+        composeRule.onNodeWithText("Export").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, exportClicks)
+        composeRule.onNodeWithText("Export Video").assertIsDisplayed()
+    }
+
+    @Test
     fun topBarRendersProjectActionsWithTouchTargets() {
         var importClicks = 0
         setEditorContent(onImportVideo = { importClicks++ })
