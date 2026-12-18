@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -19,12 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import org.openflow.core.common.Timecode
+import org.openflow.core.designsystem.ColorOnPrimary
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorSurfaceContainer
+import org.openflow.core.designsystem.ColorSurfaceContainerHigh
 import org.openflow.core.designsystem.IconButton48
 import org.openflow.core.designsystem.TextStyleTimecode
 
@@ -37,7 +42,10 @@ fun TimecodeDisplay(
     modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = modifier.padding(horizontal = 8.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(ColorSurfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -103,23 +111,26 @@ fun TransportControls(
             }
         }
 
-        // Center: Timecode readout and Play/Pause Toggle
+        // Center: Play/Pause toggle and timecode readout
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TimecodeDisplay(timecode = currentTimecode)
-
             IconButton48(
                 onClick = onPlayPauseToggle,
                 contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = ColorPrimary
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(ColorPrimary),
+                tint = ColorOnPrimary
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     contentDescription = null
                 )
             }
+
+            TimecodeDisplay(timecode = currentTimecode)
         }
 
         // Right: Step +1 frame and Jump to end

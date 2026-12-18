@@ -101,6 +101,7 @@ fun PreviewViewport(
     aspectRatioPreset: AspectRatioPreset = AspectRatioPreset.RATIO_16_9,
     aspectRatio: Float? = null,
     showSafeGuides: Boolean = true,
+    showTransformBox: Boolean = true,
     transformState: TransformBoxState = TransformBoxState(),
     onTransformChange: (TransformBoxState) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -131,10 +132,12 @@ fun PreviewViewport(
             }
 
             // Transform Bounding Box with 4 corner resize handles
-            TransformBoundingBox(
-                transform = transformState,
-                onTransformChange = onTransformChange
-            )
+            if (showTransformBox) {
+                TransformBoundingBox(
+                    transform = transformState,
+                    onTransformChange = onTransformChange
+                )
+            }
         }
     }
 }

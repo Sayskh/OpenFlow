@@ -6,14 +6,18 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -21,12 +25,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import org.openflow.core.designsystem.ColorOnPrimary
+import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorSurfaceContainerLowest
+import org.openflow.core.designsystem.OpenFlowTypography
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Multi-track horizontal scrollable timeline with pinch-to-zoom horizontal scaling.
@@ -69,19 +82,27 @@ fun TimelineView(
         return
     }
 
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .background(ColorSurfaceContainerLowest)
     ) {
+    val compactHeader = maxWidth < 480.dp
+    val headerWidth = if (compactHeader) CompactTrackHeaderWidth else TrackHeaderWidth
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+            .background(ColorSurfaceContainerLowest)
+    ) {
         // Sticky Track Headers Column
         Column(
-            modifier = Modifier.width(TrackHeaderWidth)
+            modifier = Modifier.width(headerWidth)
         ) {
             // Header spacer aligning with TimelineRuler
             Box(
                 modifier = Modifier
-                    .width(TrackHeaderWidth)
+                    .width(headerWidth)
                     .height(TimelineRulerHeight)
             )
 
@@ -91,7 +112,8 @@ fun TimelineView(
                     track = track,
                     onToggleVisibility = { onToggleVisibility(track.id) },
                     onToggleLock = { onToggleLock(track.id) },
-                    onToggleMute = { onToggleMute(track.id) }
+                    onToggleMute = { onToggleMute(track.id) },
+                    compact = compactHeader
                 )
             }
         }
@@ -150,8 +172,11 @@ fun TimelineView(
                     }
                 }
 
-                // Playhead Needle
+                // Playhead Needle + compact time pill
                 val playheadPx = currentTimeSeconds * pixelsPerSecond
+                val badgeWidthPx = with(density) { 68.dp.toPx() }
+                val badgeTopPx = with(density) { 2.dp.toPx() }
+                val badgeX = (playheadPx - badgeWidthPx / 2f).roundToInt().coerceAtLeast(0)
                 Playhead(
                     positionPx = playheadPx,
                     onScrub = { deltaPx ->
@@ -161,7 +186,39 @@ fun TimelineView(
                         currentOnSeekSeconds(newTime)
                     }
                 )
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(badgeX, badgeTopPx.roundToInt()) }
+                        .width(68.dp)
+                        .height(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(ColorPrimary)
+                        .testTag("playhead_time"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = formatPlayheadTime(currentTimeSeconds, fps),
+                        style = OpenFlowTypography.labelMedium,
+                        color = ColorOnPrimary,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
+    }
+}
+
+private fun formatPlayheadTime(seconds: Float, fps: Double): String {
+    val fpsInt = fps.roundToLong().coerceAtLeast(1L)
+    val totalFrames = (seconds.toDouble() * fps).roundToLong().coerceAtLeast(0L)
+    val totalSeconds = totalFrames / fpsInt
+    val frames = totalFrames % fpsInt
+    return String.format(
+        Locale.US,
+        "%02d:%02d:%02d",
+        totalSeconds / 60,
+        totalSeconds % 60,
+        frames
+    )
 }

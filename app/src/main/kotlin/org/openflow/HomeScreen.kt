@@ -17,13 +17,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,10 +48,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.openflow.core.designsystem.ColorOnPrimary
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutlineVariant
@@ -86,27 +94,45 @@ fun ProjectHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
+                    .padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ColorPrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = ColorOnPrimary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "OpenFlow",
-                        style = OpenFlowTypography.displaySmall,
+                        style = OpenFlowTypography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = ColorOnSurface
                     )
                     Text(
-                        text = if (projects.isEmpty()) "Mobile video editor" else "${projects.size} project${if (projects.size == 1) "" else "s"}",
+                        text = if (projects.isEmpty()) "Mobile video editor" else "${projects.size} project${if (projects.size == 1) "" else "s"} · tap to open",
                         style = OpenFlowTypography.bodySmall,
-                        color = ColorOnSurfaceVariant
+                        color = ColorOnSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Button(
                     onClick = { showNewProject = true },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ColorPrimary,
-                        contentColor = ColorSurface
+                        contentColor = ColorOnPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
@@ -118,7 +144,7 @@ fun ProjectHomeScreen(
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text("New Project", style = OpenFlowTypography.labelLarge)
                 }
             }
@@ -126,10 +152,12 @@ fun ProjectHomeScreen(
             if (projects.isEmpty()) {
                 EmptyProjects(onNewProject = { showNewProject = true })
             } else {
-                LazyColumn(
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(projects, key = { it.id }) { project ->
                         ProjectCard(
@@ -138,7 +166,6 @@ fun ProjectHomeScreen(
                             onDelete = { pendingDelete = project }
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(24.dp)) }
                 }
             }
         }
@@ -191,50 +218,96 @@ private fun EmptyProjects(onNewProject: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(ColorSurfaceContainer),
+                .size(88.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(ColorPrimaryContainer)
+                .border(1.dp, ColorPrimary.copy(alpha = 0.35f), RoundedCornerShape(26.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Movie,
                 contentDescription = null,
-                tint = ColorOnSurfaceVariant,
-                modifier = Modifier.size(34.dp)
+                tint = ColorPrimary,
+                modifier = Modifier.size(40.dp)
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = "Start your first edit",
             style = OpenFlowTypography.headlineSmall,
             color = ColorOnSurface
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Create a project, choose its aspect ratio, then import clips onto the timeline.",
             style = OpenFlowTypography.bodyLarge,
-            color = ColorOnSurfaceVariant
+            color = ColorOnSurfaceVariant,
+            textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
         Button(
             onClick = onNewProject,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(
                 containerColor = ColorPrimary,
-                contentColor = ColorSurface
+                contentColor = ColorOnPrimary
             ),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
             modifier = Modifier
-                .heightIn(min = 48.dp)
+                .heightIn(min = 52.dp)
                 .testTag("home_empty_new_project")
         ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Text("Create Project", style = OpenFlowTypography.labelLarge)
         }
+        Spacer(modifier = Modifier.height(28.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FeaturePill(icon = Icons.Default.ViewTimeline, label = "Timeline")
+            FeaturePill(icon = Icons.Default.AutoGraph, label = "Keyframes")
+            FeaturePill(icon = Icons.Default.Tune, label = "Effects")
+        }
+    }
+}
+
+@Composable
+private fun FeaturePill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(ColorSurfaceContainer)
+            .border(1.dp, ColorOutlineVariant, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ColorOnSurfaceVariant,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            style = OpenFlowTypography.labelMedium,
+            color = ColorOnSurfaceVariant
+        )
     }
 }
 
@@ -246,66 +319,80 @@ private fun ProjectCard(
 ) {
     val ratioLabel = AspectRatioPreset.labelFor(project.width, project.height)
     val clipCount = project.tracks.sumOf { it.clips.size }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(ColorSurfaceContainer)
+            .border(1.dp, ColorOutlineVariant.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
             .clickable(
                 role = Role.Button,
                 onClickLabel = "Open ${project.name}",
                 onClick = onOpen
             )
             .testTag("home_project_${project.id}")
-            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(ColorSurfaceContainerLowest)
-                .border(1.dp, ColorOutlineVariant, RoundedCornerShape(10.dp)),
+                .border(1.dp, ColorOutlineVariant.copy(alpha = 0.5f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .height(30.dp)
+                    .height(48.dp)
                     .aspectRatio((project.width.toFloat() / project.height.coerceAtLeast(1)).coerceIn(0.4f, 2.5f))
-                    .clip(RoundedCornerShape(3.dp))
+                    .clip(RoundedCornerShape(5.dp))
                     .background(ColorPrimaryContainer)
-                    .border(1.dp, ColorPrimary, RoundedCornerShape(3.dp))
-            )
+                    .border(1.dp, ColorPrimary.copy(alpha = 0.7f), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = ColorPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = project.name,
-                style = OpenFlowTypography.titleMedium,
-                color = ColorOnSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "$ratioLabel · ${project.width}×${project.height} · $clipCount clip${if (clipCount == 1) "" else "s"}",
-                style = OpenFlowTypography.bodySmall,
-                color = ColorOnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton48(
-            onClick = onDelete,
-            contentDescription = "Delete ${project.name}",
-            modifier = Modifier.testTag("home_delete_${project.id}")
+        Spacer(modifier = Modifier.height(9.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = null,
-                tint = ColorOnSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = project.name,
+                    style = OpenFlowTypography.titleMedium,
+                    color = ColorOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "$ratioLabel · ${project.width}×${project.height} · $clipCount clip${if (clipCount == 1) "" else "s"}",
+                    style = OpenFlowTypography.bodySmall,
+                    color = ColorOnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton48(
+                onClick = onDelete,
+                contentDescription = "Delete ${project.name}",
+                modifier = Modifier.testTag("home_delete_${project.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = ColorOnSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -374,10 +461,10 @@ fun NewProjectDialog(
                     val resolvedName = name.trim().ifBlank { "Untitled Project" }
                     onCreate(resolvedName, selectedPreset)
                 },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ColorPrimary,
-                    contentColor = ColorSurface
+                    contentColor = ColorOnPrimary
                 ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -453,10 +540,13 @@ private fun EditorDialogFrame(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = ColorSurfaceContainerHigh,
+                tonalElevation = 0.dp,
+                shadowElevation = 12.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(1.dp, ColorOutlineVariant, RoundedCornerShape(24.dp))
                     .testTag(testTag)
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -486,12 +576,12 @@ private fun AspectRatioOptionGrid(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 58.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (isSelected) ColorPrimaryContainer else ColorSurfaceContainer)
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
                                 color = if (isSelected) ColorPrimary else ColorOutlineVariant,
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(12.dp)
                             )
                             .clickable(
                                 role = Role.RadioButton,

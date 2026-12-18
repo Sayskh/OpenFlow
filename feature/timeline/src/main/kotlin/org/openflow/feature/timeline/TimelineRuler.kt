@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutlineVariant
-import org.openflow.core.designsystem.ColorSurfaceContainerLow
+import org.openflow.core.designsystem.ColorSurfaceContainerLowest
 import kotlin.math.floor
 
 val TimelineRulerHeight = 36.dp
@@ -46,7 +46,7 @@ fun TimelineRuler(
         modifier = modifier
             .fillMaxWidth()
             .height(TimelineRulerHeight)
-            .background(ColorSurfaceContainerLow)
+            .background(ColorSurfaceContainerLowest)
             .testTag("timeline_ruler")
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -86,10 +86,10 @@ fun TimelineRuler(
 
             if (x in 0f..width) {
                 val isMajorSecond = (sec % 1.0f) < 0.001f || (1.0f - (sec % 1.0f)) < 0.001f
-                val tickHeight = if (isMajorSecond) height * 0.5f else height * 0.25f
+                val tickHeight = if (isMajorSecond) height * 0.55f else height * 0.28f
 
                 drawLine(
-                    color = ColorOutlineVariant,
+                    color = if (isMajorSecond) ColorOnSurfaceVariant.copy(alpha = 0.65f) else ColorOutlineVariant,
                     start = Offset(x, height - tickHeight),
                     end = Offset(x, height),
                     strokeWidth = 1.dp.toPx()

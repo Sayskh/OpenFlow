@@ -300,10 +300,12 @@ fun OpenFlowEditingShell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .background(ColorSurfaceContainerLowest)
             ) {
                 PreviewViewport(
                     aspectRatio = projectAspectRatio,
-                    showSafeGuides = true,
+                    showSafeGuides = false,
+                    showTransformBox = false,
                     transformState = transformBoxState,
                     onTransformChange = { transformBoxState = it },
                     modifier = Modifier.fillMaxSize(),
@@ -537,7 +539,7 @@ private fun TimelineQuickBar(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .background(ColorSurfaceContainer)
+            .background(ColorSurfaceContainerLowest)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

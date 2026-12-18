@@ -1,6 +1,7 @@
 package org.openflow.editor
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,12 +42,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.openflow.core.designsystem.ColorOnPrimaryContainer
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutline
 import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorPrimary
-import org.openflow.core.designsystem.ColorSurfaceContainer
+import org.openflow.core.designsystem.ColorPrimaryContainer
+import org.openflow.core.designsystem.ColorSurfaceContainerHigh
+import org.openflow.core.designsystem.ColorSurfaceDim
 import org.openflow.core.designsystem.IconButton48
 import org.openflow.core.designsystem.OpenFlowTypography
 
@@ -80,7 +84,7 @@ fun TopEditorBar(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
-            .background(ColorSurfaceContainer)
+            .background(ColorSurfaceDim)
     ) {
         val compact = maxWidth < 400.dp
         Row(
@@ -242,15 +246,16 @@ private fun AspectRatioChip(
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(ColorOutlineVariant)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ColorSurfaceContainerHigh)
+            .border(1.dp, ColorOutlineVariant, RoundedCornerShape(12.dp))
             .clickable(
                 role = Role.Button,
                 onClickLabel = "Change aspect ratio",
                 onClick = onClick
             )
             .testTag("aspect_ratio_chip")
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -301,8 +306,8 @@ private fun TopBarAction(
     Row(
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (highlighted) ColorOutlineVariant else Color.Transparent)
+            .clip(RoundedCornerShape(50))
+            .background(if (highlighted) ColorPrimaryContainer else Color.Transparent)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -318,14 +323,18 @@ private fun TopBarAction(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) ColorOnSurface else ColorOutline,
+                tint = when {
+                    !enabled -> ColorOutline
+                    highlighted -> ColorPrimary
+                    else -> ColorOnSurface
+                },
                 modifier = Modifier.size(18.dp)
             )
         }
         Text(
             text = label,
             style = OpenFlowTypography.labelMedium,
-            color = if (enabled) (if (highlighted) ColorOnSurface else ColorOnSurfaceVariant) else ColorOutline,
+            color = if (enabled) (if (highlighted) ColorOnPrimaryContainer else ColorOnSurfaceVariant) else ColorOutline,
             maxLines = 1
         )
     }

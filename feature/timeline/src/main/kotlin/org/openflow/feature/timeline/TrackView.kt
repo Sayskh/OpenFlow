@@ -1,5 +1,6 @@
 package org.openflow.feature.timeline
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,10 +26,15 @@ import androidx.compose.material.icons.automirrored.filled.VolumeMute
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -48,19 +55,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import org.openflow.core.designsystem.ColorOnPrimary
 import org.openflow.core.designsystem.ColorOnPrimaryContainer
+import org.openflow.core.designsystem.ColorOnSecondaryContainer
 import org.openflow.core.designsystem.ColorOnSurface
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutline
 import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorPrimaryContainer
-import org.openflow.core.designsystem.ColorOnSecondaryContainer
-import org.openflow.core.designsystem.ColorSecondary
 import org.openflow.core.designsystem.ColorSecondaryContainer
-import org.openflow.core.designsystem.ColorSurface
 import org.openflow.core.designsystem.ColorSurfaceContainer
-import org.openflow.core.designsystem.ColorSurfaceContainerLow
+import org.openflow.core.designsystem.ColorSurfaceContainerHigh
+import org.openflow.core.designsystem.ColorSurfaceContainerLowest
 import org.openflow.core.designsystem.IconButton48
 import org.openflow.core.designsystem.OpenFlowTypography
 import kotlin.math.abs
@@ -134,8 +141,85 @@ fun TrackHeader(
     onToggleVisibility: () -> Unit,
     onToggleLock: () -> Unit,
     onToggleMute: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
+    if (compact) {
+        var showMenu by remember { mutableStateOf(false) }
+        Column(
+            modifier = modifier
+                .width(CompactTrackHeaderWidth)
+                .height(TrackHeaderHeight)
+                .background(ColorSurfaceContainer)
+                .border(width = 0.5.dp, color = ColorOutlineVariant)
+        ) {
+            Text(
+                text = if (track.type == TrackType.AUDIO) "Audio" else "Video",
+                style = OpenFlowTypography.labelMedium,
+                color = ColorOnSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(20.dp)
+                    .padding(start = 8.dp, top = 4.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton48(
+                    onClick = onToggleVisibility,
+                    contentDescription = if (track.isVisible) "Hide track" else "Show track"
+                ) {
+                    Icon(
+                        imageVector = if (track.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = if (track.isVisible) ColorPrimary else ColorOutline
+                    )
+                }
+                Box {
+                    IconButton48(
+                        onClick = { showMenu = true },
+                        contentDescription = "Track options"
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = ColorOnSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        containerColor = ColorSurfaceContainerHigh
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (track.isMuted) "Unmute track" else "Mute track", style = OpenFlowTypography.bodyLarge) },
+                            onClick = {
+                                showMenu = false
+                                onToggleMute()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (track.isLocked) "Unlock track" else "Lock track", style = OpenFlowTypography.bodyLarge) },
+                            onClick = {
+                                showMenu = false
+                                onToggleLock()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Column(
         modifier = modifier
             .width(TrackHeaderWidth)
@@ -145,14 +229,14 @@ fun TrackHeader(
     ) {
         Text(
             text = track.title,
-            style = OpenFlowTypography.bodySmall,
-            color = ColorOnSurface,
+            style = OpenFlowTypography.labelMedium,
+            color = ColorOnSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(20.dp)
-                .padding(start = 8.dp, end = 6.dp, top = 4.dp)
+                .padding(start = 10.dp, end = 6.dp, top = 4.dp)
         )
 
         Row(
@@ -184,7 +268,7 @@ fun TrackHeader(
                         imageVector = if (track.isMuted) Icons.AutoMirrored.Filled.VolumeMute else Icons.AutoMirrored.Filled.VolumeUp,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = if (track.isMuted) ColorOutline else ColorSecondary
+                        tint = if (track.isMuted) ColorOutline else ColorPrimary
                     )
                 }
             }
@@ -205,6 +289,7 @@ fun TrackHeader(
 }
 
 internal val TrackHeaderWidth = 160.dp
+internal val CompactTrackHeaderWidth = 96.dp
 internal val TrackHeaderHeight = 68.dp
 
 /**
@@ -227,8 +312,8 @@ fun TrackLane(
         modifier = modifier
             .fillMaxWidth()
             .height(TrackHeaderHeight)
-            .background(ColorSurfaceContainerLow)
-            .border(width = 0.5.dp, color = ColorOutlineVariant)
+            .background(ColorSurfaceContainerLowest)
+            .border(width = 0.5.dp, color = ColorOutlineVariant.copy(alpha = 0.6f))
     ) {
         track.clips.forEach { clip ->
             val clipStartPx = clip.startSeconds * pixelsPerSecond
@@ -274,14 +359,23 @@ private fun ClipView(
     onTrim: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultBg = if (trackType == TrackType.VIDEO) ColorPrimaryContainer else ColorSecondaryContainer
+    val defaultBg = if (trackType == TrackType.VIDEO) {
+        ColorSurfaceContainerHigh
+    } else {
+        ColorSurfaceContainer
+    }
+    val background = when {
+        clip.color != null -> clip.color
+        isSelected && trackType == TrackType.VIDEO -> ColorPrimaryContainer
+        isSelected -> ColorSecondaryContainer
+        else -> defaultBg
+    }
     val contentColor = when {
         isSelected && trackType == TrackType.VIDEO -> ColorOnPrimaryContainer
         isSelected -> ColorOnSecondaryContainer
-        trackType == TrackType.AUDIO -> ColorOnSecondaryContainer
         else -> ColorOnSurface
     }
-    val borderColor = if (isSelected) ColorPrimary else ColorOutline
+    val borderColor = if (isSelected) ColorPrimary else ColorOutlineVariant
 
     val currentClip by rememberUpdatedState(clip)
     val currentPixelsPerSecond by rememberUpdatedState(pixelsPerSecond)
@@ -301,12 +395,12 @@ private fun ClipView(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(clip.color ?: defaultBg)
+            .clip(RoundedCornerShape(8.dp))
+            .background(background)
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(4.dp)
+                shape = RoundedCornerShape(8.dp)
             )
             .pointerInput(Unit) {
                 detectDragGestures(
@@ -339,17 +433,28 @@ private fun ClipView(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Text(
-            text = clip.name,
-            style = OpenFlowTypography.bodySmall,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(
-                start = if (isSelected) 20.dp else 10.dp,
-                end = if (isSelected) 20.dp else 10.dp
+                start = if (isSelected) 20.dp else 9.dp,
+                end = if (isSelected) 20.dp else 9.dp
             )
-        )
+        ) {
+            Icon(
+                imageVector = if (trackType == TrackType.VIDEO) Icons.Default.Movie else Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = if (isSelected) ColorPrimary else ColorOnSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = clip.name,
+                style = OpenFlowTypography.bodySmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
         if (isSelected) {
             TrimHandle(
@@ -453,9 +558,11 @@ private fun BoxScope.TrimHandle(
     ) {
         Box(
             modifier = Modifier
-                .width(16.dp)
                 .fillMaxHeight()
-                .background(if (isDragging) ColorPrimary else ColorPrimary.copy(alpha = 0.8f))
+                .width(10.dp)
+                .padding(vertical = 10.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isDragging) ColorPrimary else ColorPrimary.copy(alpha = 0.85f))
         )
     }
 }
@@ -468,13 +575,45 @@ fun TimelineEmptyState(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ColorSurfaceContainerLow),
-        contentAlignment = Alignment.Center
+            .background(ColorSurfaceContainerLowest)
     ) {
+        // Subtle ruler + playhead backdrop echoing the populated timeline.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rulerBottom = 36.dp.toPx()
+            drawLine(
+                color = ColorOutlineVariant,
+                start = Offset(0f, rulerBottom),
+                end = Offset(size.width, rulerBottom),
+                strokeWidth = 1.dp.toPx()
+            )
+            var tick = 0
+            var x = 0f
+            val step = 14.dp.toPx()
+            while (x <= size.width) {
+                val tickHeight = if (tick % 4 == 0) 22.dp.toPx() else 10.dp.toPx()
+                drawLine(
+                    color = ColorOutlineVariant.copy(alpha = 0.7f),
+                    start = Offset(x, rulerBottom - tickHeight),
+                    end = Offset(x, rulerBottom),
+                    strokeWidth = 1.dp.toPx()
+                )
+                tick += 1
+                x += step
+            }
+            val playheadX = 24.dp.toPx()
+            drawLine(
+                color = ColorPrimary,
+                start = Offset(playheadX, rulerBottom),
+                end = Offset(playheadX, size.height),
+                strokeWidth = 1.5.dp.toPx()
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(16.dp)
         ) {
             Text(
                 text = "No tracks yet",
@@ -486,13 +625,13 @@ fun TimelineEmptyState(
                 style = OpenFlowTypography.bodySmall,
                 color = ColorOnSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Button(
                 onClick = onImportMediaClick,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ColorPrimary,
-                    contentColor = ColorSurface
+                    contentColor = ColorOnPrimary
                 ),
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
