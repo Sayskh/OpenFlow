@@ -55,7 +55,9 @@ import org.openflow.core.designsystem.ColorOutline
 import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorPrimary
 import org.openflow.core.designsystem.ColorPrimaryContainer
+import org.openflow.core.designsystem.ColorOnSecondaryContainer
 import org.openflow.core.designsystem.ColorSecondary
+import org.openflow.core.designsystem.ColorSecondaryContainer
 import org.openflow.core.designsystem.ColorSurface
 import org.openflow.core.designsystem.ColorSurfaceContainer
 import org.openflow.core.designsystem.ColorSurfaceContainerLow
@@ -134,15 +136,12 @@ fun TrackHeader(
     onToggleMute: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier
             .width(TrackHeaderWidth)
-            .height(56.dp)
+            .height(TrackHeaderHeight)
             .background(ColorSurfaceContainer)
             .border(width = 0.5.dp, color = ColorOutlineVariant)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
             text = track.title,
@@ -151,11 +150,19 @@ fun TrackHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .weight(1f)
-                .padding(start = 4.dp)
+                .fillMaxWidth()
+                .height(20.dp)
+                .padding(start = 8.dp, end = 6.dp, top = 4.dp)
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
             IconButton48(
                 onClick = onToggleVisibility,
                 contentDescription = if (track.isVisible) "Hide track" else "Show track"
@@ -165,18 +172,6 @@ fun TrackHeader(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = if (track.isVisible) ColorOnSurface else ColorOnSurfaceVariant
-                )
-            }
-
-            IconButton48(
-                onClick = onToggleLock,
-                contentDescription = if (track.isLocked) "Unlock track" else "Lock track"
-            ) {
-                Icon(
-                    imageVector = if (track.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = if (track.isLocked) ColorPrimary else ColorOnSurfaceVariant
                 )
             }
 
@@ -193,11 +188,24 @@ fun TrackHeader(
                     )
                 }
             }
+
+            IconButton48(
+                onClick = onToggleLock,
+                contentDescription = if (track.isLocked) "Unlock track" else "Lock track"
+            ) {
+                Icon(
+                    imageVector = if (track.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (track.isLocked) ColorPrimary else ColorOnSurfaceVariant
+                )
+            }
         }
     }
 }
 
-internal val TrackHeaderWidth = 200.dp
+internal val TrackHeaderWidth = 160.dp
+internal val TrackHeaderHeight = 68.dp
 
 /**
  * TrackLane: Horizontal strip hosting video/audio clip blocks.
@@ -214,11 +222,11 @@ fun TrackLane(
     onTrimClip: (String, Float, Float) -> Unit = { _, _, _ -> }
 ) {
     val density = LocalDensity.current
-    val clipVerticalOffsetPx = with(density) { 4.dp.roundToPx() }
+    val clipVerticalOffsetPx = with(density) { 6.dp.roundToPx() }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(TrackHeaderHeight)
             .background(ColorSurfaceContainerLow)
             .border(width = 0.5.dp, color = ColorOutlineVariant)
     ) {
@@ -244,7 +252,7 @@ fun TrackLane(
                 modifier = Modifier
                     .offset { IntOffset(clipStartPx.roundToInt(), clipVerticalOffsetPx) }
                     .width((clipWidthPx / density.density).dp)
-                    .height(48.dp)
+                    .height(56.dp)
                     .testTag("clip_${clip.id}")
                     .clickable { onSelectClip(clip.id) }
             )
@@ -266,7 +274,13 @@ private fun ClipView(
     onTrim: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val defaultBg = if (trackType == TrackType.VIDEO) ColorPrimaryContainer else ColorSurfaceContainer
+    val defaultBg = if (trackType == TrackType.VIDEO) ColorPrimaryContainer else ColorSecondaryContainer
+    val contentColor = when {
+        isSelected && trackType == TrackType.VIDEO -> ColorOnPrimaryContainer
+        isSelected -> ColorOnSecondaryContainer
+        trackType == TrackType.AUDIO -> ColorOnSecondaryContainer
+        else -> ColorOnSurface
+    }
     val borderColor = if (isSelected) ColorPrimary else ColorOutline
 
     val currentClip by rememberUpdatedState(clip)
@@ -328,10 +342,13 @@ private fun ClipView(
         Text(
             text = clip.name,
             style = OpenFlowTypography.bodySmall,
-            color = if (isSelected) ColorOnPrimaryContainer else ColorOnSurface,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 20.dp)
+            modifier = Modifier.padding(
+                start = if (isSelected) 20.dp else 10.dp,
+                end = if (isSelected) 20.dp else 10.dp
+            )
         )
 
         if (isSelected) {

@@ -130,7 +130,9 @@ class MainActivityEditorTest {
         var exportClicks = 0
         setEditorContent(onExport = { exportClicks++ })
 
-        composeRule.onNodeWithText("Export").performClick()
+        composeRule.onNodeWithTag("topbar_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("topbar_export").performClick()
         composeRule.waitForIdle()
 
         assertEquals(1, exportClicks)
@@ -142,12 +144,20 @@ class MainActivityEditorTest {
         var importClicks = 0
         setEditorContent(onImportVideo = { importClicks++ })
 
-        composeRule.onNodeWithText("Untitled Project").assertIsDisplayed()
-        listOf("Undo", "Redo", "+ Import", "Split", "Delete", "Export").forEach { label ->
-            composeRule.onNodeWithText(label).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        }
-        composeRule.onNodeWithText("16:9").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        listOf("topbar_back", "topbar_undo", "topbar_redo", "import_video", "import_audio", "topbar_more")
+            .forEach { tag ->
+                composeRule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            }
+        composeRule.onNodeWithText("16:9").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("aspect_ratio_chip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aspect_picker_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("aspect_option_9_16").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("9:16").assertIsDisplayed()
+        assertEquals(1080, viewModel.uiState.value.project.width)
+        assertEquals(1920, viewModel.uiState.value.project.height)
+
         composeRule.onNodeWithText("+ Import").performClick()
         assertEquals(1, importClicks)
     }
@@ -249,14 +259,18 @@ class MainActivityEditorTest {
         viewModel.seekToFrame(120L)
         setEditorContent()
 
-        composeRule.onNodeWithText("Split").performClick()
+        composeRule.onNodeWithTag("topbar_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("topbar_split").performClick()
         composeRule.waitForIdle()
 
         val clipsAfterSplit = viewModel.uiState.value.project.tracks.flatMap { it.clips }
         assertEquals(2, clipsAfterSplit.size)
         assertTrue(clipsAfterSplit.any { it.startFrame == 120L })
 
-        composeRule.onNodeWithText("Delete").performClick()
+        composeRule.onNodeWithTag("topbar_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("topbar_delete").performClick()
         composeRule.waitForIdle()
         val clipsAfterDelete = viewModel.uiState.value.project.tracks.flatMap { it.clips }
         assertEquals(1, clipsAfterDelete.size)

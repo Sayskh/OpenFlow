@@ -59,6 +59,77 @@ class ProjectEditorViewModel(
     val availableEffects: List<PluginManifest>
         get() = pluginRegistry.plugins.value.filter { it.type == PluginType.ShaderEffect }
 
+    fun listProjects(): List<Project> = repository.list()
+
+    fun createProject(
+        name: String,
+        width: Int,
+        height: Int,
+        fps: Double = 30.0
+    ): Project {
+        val project = Project(
+            id = "project_${UUID.randomUUID().toString().take(8)}",
+            name = name.trim().ifBlank { "Untitled Project" },
+            width = width.coerceAtLeast(16),
+            height = height.coerceAtLeast(16),
+            fps = fps.coerceIn(1.0, 120.0),
+            durationFrames = 900L,
+            tracks = emptyList()
+        )
+        repository.save(project)
+        undoStack.clear()
+        redoStack.clear()
+        _uiState.value = buildState(project, null, 0L)
+        return project
+    }
+
+    fun openProject(projectId: String): Boolean {
+        val project = repository.load(projectId) ?: return false
+        if (playerController.isPlaying.value) playerController.pause()
+        repository.activate(project)
+        undoStack.clear()
+        redoStack.clear()
+        _uiState.value = buildState(project, null, 0L)
+        val mediaUri = project.tracks
+            .sortedBy { it.zIndex }
+            .asSequence()
+            .flatMap { it.clips.asSequence() }
+            .mapNotNull { it.sourceUri }
+            .firstOrNull { it.isNotBlank() }
+        if (mediaUri != null) {
+            playerController.prepare(mediaUri)
+        }
+        return true
+    }
+
+    fun deleteProject(projectId: String): Boolean {
+        val removed = repository.delete(projectId)
+        if (removed && _uiState.value.project.id == projectId) {
+            val next = repository.list().firstOrNull() ?: defaultProject()
+            if (next.id != projectId) {
+                repository.activate(next)
+                undoStack.clear()
+                redoStack.clear()
+                _uiState.value = buildState(next, null, 0L)
+            }
+        }
+        return removed
+    }
+
+    fun updateProjectAspect(width: Int, height: Int) {
+        val safeWidth = width.coerceAtLeast(16)
+        val safeHeight = height.coerceAtLeast(16)
+        val current = _uiState.value.project
+        if (current.width == safeWidth && current.height == safeHeight) return
+        applyProjectChange(current.copy(width = safeWidth, height = safeHeight))
+    }
+
+    fun canSplitSelectedClip(): Boolean {
+        val clip = selectedClip() ?: return false
+        val frame = _uiState.value.currentFrame
+        return frame > clip.startFrame && frame < clip.endFrame
+    }
+
     private val initialProject = repository.load() ?: defaultProject()
     private val _uiState = MutableStateFlow(buildState(initialProject, null, 0L))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()

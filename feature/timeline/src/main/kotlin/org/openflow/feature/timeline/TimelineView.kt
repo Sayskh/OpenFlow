@@ -82,7 +82,7 @@ fun TimelineView(
             Box(
                 modifier = Modifier
                     .width(TrackHeaderWidth)
-                    .height(28.dp)
+                    .height(TimelineRulerHeight)
             )
 
             // Track Header List

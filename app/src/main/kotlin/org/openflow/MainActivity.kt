@@ -35,12 +35,14 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +111,10 @@ class MainActivity : ComponentActivity() {
             OpenFlowTheme {
                 val context = LocalContext.current
                 val uiState by editorViewModel.uiState.collectAsState()
+                var showHome by rememberSaveable { mutableStateOf(true) }
+                var projects by remember { mutableStateOf(editorViewModel.listProjects()) }
+                val refreshProjects = { projects = editorViewModel.listProjects() }
+
                 val videoPicker = rememberLauncherForActivityResult(
                     ActivityResultContracts.PickVisualMedia()
                 ) { uri ->
@@ -136,16 +142,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                OpenFlowEditingShell(
-                    viewModel = editorViewModel,
-                    onImportVideo = {
-                        videoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
-                    onImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                    onExport = { /* Export pipeline arrives in Phase 3. */ }
-                )
+                if (showHome) {
+                    ProjectHomeScreen(
+                        projects = projects,
+                        onCreateProject = { name, preset ->
+                            editorViewModel.createProject(
+                                name = name,
+                                width = preset.defaultWidth,
+                                height = preset.defaultHeight
+                            )
+                            refreshProjects()
+                            showHome = false
+                        },
+                        onOpenProject = { projectId ->
+                            if (editorViewModel.openProject(projectId)) {
+                                showHome = false
+                            }
+                        },
+                        onDeleteProject = { projectId ->
+                            editorViewModel.deleteProject(projectId)
+                            refreshProjects()
+                        }
+                    )
+                } else {
+                    OpenFlowEditingShell(
+                        viewModel = editorViewModel,
+                        onBack = {
+                            editorViewModel.pause()
+                            refreshProjects()
+                            showHome = true
+                        },
+                        onImportVideo = {
+                            videoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        onImportAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                        onExport = { /* Export sheet is handled by the editor shell. */ }
+                    )
+                }
             }
         }
     }
@@ -160,6 +195,7 @@ enum class BottomPanelTab {
 @Composable
 fun OpenFlowEditingShell(
     viewModel: ProjectEditorViewModel,
+    onBack: () -> Unit = {},
     onImportVideo: () -> Unit = {},
     onImportAudio: () -> Unit = {},
     onExport: () -> Unit = {}
@@ -168,8 +204,10 @@ fun OpenFlowEditingShell(
     val project = state.project
     val fps = project.fps.coerceAtLeast(1.0)
     val totalDurationSeconds = (project.durationFrames / fps).toFloat().coerceAtLeast(0.1f)
+    val aspectRatioLabel = AspectRatioPreset.labelFor(project.width, project.height)
+    val projectAspectRatio = project.width.toFloat() / project.height.coerceAtLeast(1).toFloat()
 
-    var activeRatio by remember { mutableStateOf(AspectRatioPreset.RATIO_16_9) }
+    var showAspectPicker by remember { mutableStateOf(false) }
     var transformBoxState by remember { mutableStateOf(TransformBoxState()) }
     var selectedTab by remember { mutableStateOf(BottomPanelTab.TIMELINE) }
     var editingExpressionParameter by remember { mutableStateOf<String?>(null) }
@@ -220,6 +258,9 @@ fun OpenFlowEditingShell(
     val selectedClipEffects = remember(project, state.selectedClipId) {
         selectedClip(project, state.selectedClipId)?.effects ?: emptyList()
     }
+    val selectedClipName = remember(project, state.selectedClipId) {
+        selectedClip(project, state.selectedClipId)?.displayName()
+    }
     val selectedClipExpressions = remember(project, state.selectedClipId) {
         selectedClip(project, state.selectedClipId)?.expressions ?: emptyList()
     }
@@ -235,12 +276,13 @@ fun OpenFlowEditingShell(
         ) {
             TopEditorBar(
                 projectName = project.name,
-                aspectRatio = activeRatio,
+                aspectRatioLabel = aspectRatioLabel,
                 canUndo = state.canUndo,
                 canRedo = state.canRedo,
-                canSplit = state.selectedClipId != null,
+                canSplit = viewModel.canSplitSelectedClip(),
                 canDelete = state.selectedClipId != null,
-                onAspectRatioCycle = { activeRatio = activeRatio.next() },
+                onBack = onBack,
+                onAspectRatioClick = { showAspectPicker = true },
                 onUndo = viewModel::undo,
                 onRedo = viewModel::redo,
                 onImportVideo = onImportVideo,
@@ -260,7 +302,7 @@ fun OpenFlowEditingShell(
                     .weight(1f)
             ) {
                 PreviewViewport(
-                    aspectRatioPreset = activeRatio,
+                    aspectRatio = projectAspectRatio,
                     showSafeGuides = true,
                     transformState = transformBoxState,
                     onTransformChange = { transformBoxState = it },
@@ -325,31 +367,41 @@ fun OpenFlowEditingShell(
             ) {
                 when (selectedTab) {
                     BottomPanelTab.TIMELINE -> {
-                        TimelineView(
-                            tracks = timelineTracks,
-                            currentTimeSeconds = (state.currentFrame / fps).toFloat(),
-                            totalDurationSeconds = totalDurationSeconds,
-                            onSeekSeconds = { seconds ->
-                                viewModel.seekToFrame((seconds * fps).roundToLong())
-                            },
-                            fps = fps,
-                            selectedClipId = state.selectedClipId,
-                            onSelectClip = viewModel::selectClip,
-                            onToggleVisibility = viewModel::toggleTrackVisibility,
-                            onToggleLock = viewModel::toggleTrackLock,
-                            onToggleMute = viewModel::toggleTrackMute,
-                            onMoveClip = { clipId, startSeconds ->
-                                viewModel.moveClip(clipId, (startSeconds * fps).roundToLong())
-                            },
-                            onTrimClip = { clipId, startSeconds, durationSeconds ->
-                                viewModel.trimClip(
-                                    clipId = clipId,
-                                    newStartFrame = (startSeconds * fps).roundToLong().coerceAtLeast(0L),
-                                    newDurationFrames = (durationSeconds * fps).roundToLong().coerceAtLeast(1L)
-                                )
-                            },
-                            onImportMediaClick = onImportVideo
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            TimelineQuickBar(
+                                selectedClipName = selectedClipName,
+                                canSplit = viewModel.canSplitSelectedClip(),
+                                canDelete = state.selectedClipId != null,
+                                onSplit = { viewModel.splitSelectedClip() },
+                                onDelete = viewModel::deleteSelectedClip
+                            )
+                            TimelineView(
+                                tracks = timelineTracks,
+                                currentTimeSeconds = (state.currentFrame / fps).toFloat(),
+                                totalDurationSeconds = totalDurationSeconds,
+                                onSeekSeconds = { seconds ->
+                                    viewModel.seekToFrame((seconds * fps).roundToLong())
+                                },
+                                fps = fps,
+                                selectedClipId = state.selectedClipId,
+                                onSelectClip = viewModel::selectClip,
+                                onToggleVisibility = viewModel::toggleTrackVisibility,
+                                onToggleLock = viewModel::toggleTrackLock,
+                                onToggleMute = viewModel::toggleTrackMute,
+                                onMoveClip = { clipId, startSeconds ->
+                                    viewModel.moveClip(clipId, (startSeconds * fps).roundToLong())
+                                },
+                                onTrimClip = { clipId, startSeconds, durationSeconds ->
+                                    viewModel.trimClip(
+                                        clipId = clipId,
+                                        newStartFrame = (startSeconds * fps).roundToLong().coerceAtLeast(0L),
+                                        newDurationFrames = (durationSeconds * fps).roundToLong().coerceAtLeast(1L)
+                                    )
+                                },
+                                onImportMediaClick = onImportVideo,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
 
                     BottomPanelTab.CURVE_EDITOR -> {
@@ -395,6 +447,18 @@ fun OpenFlowEditingShell(
                     }
                 }
             }
+        }
+
+        if (showAspectPicker) {
+            AspectRatioPickerDialog(
+                width = project.width,
+                height = project.height,
+                onDismiss = { showAspectPicker = false },
+                onSelect = { preset ->
+                    viewModel.updateProjectAspect(preset.defaultWidth, preset.defaultHeight)
+                    showAspectPicker = false
+                }
+            )
         }
 
         val editingParameter = editingExpressionParameter
@@ -462,6 +526,51 @@ fun OpenFlowEditingShell(
 }
 
 @Composable
+private fun TimelineQuickBar(
+    selectedClipName: String?,
+    canSplit: Boolean,
+    canDelete: Boolean,
+    onSplit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(ColorSurfaceContainer)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = selectedClipName ?: "Select a clip to edit",
+            style = OpenFlowTypography.bodySmall,
+            color = ColorOnSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onSplit,
+            enabled = canSplit,
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("timeline_split")
+        ) {
+            Text("Split", style = OpenFlowTypography.labelLarge)
+        }
+        TextButton(
+            onClick = onDelete,
+            enabled = canDelete,
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("timeline_delete")
+        ) {
+            Text("Delete", style = OpenFlowTypography.labelLarge)
+        }
+    }
+}
+
+@Composable
 private fun PreviewVideoContent(
     transform: Transform,
     viewModel: ProjectEditorViewModel
@@ -514,12 +623,6 @@ private fun BottomPanelTab.label(): String = when (this) {
     BottomPanelTab.TIMELINE -> "Timeline"
     BottomPanelTab.CURVE_EDITOR -> "Curves"
     BottomPanelTab.INSPECTOR -> "Inspector"
-}
-
-private fun AspectRatioPreset.next(): AspectRatioPreset = when (this) {
-    AspectRatioPreset.RATIO_16_9 -> AspectRatioPreset.RATIO_9_16
-    AspectRatioPreset.RATIO_9_16 -> AspectRatioPreset.RATIO_1_1
-    AspectRatioPreset.RATIO_1_1 -> AspectRatioPreset.RATIO_16_9
 }
 
 private fun selectedClip(project: org.openflow.core.model.Project, clipId: String?): Clip? {

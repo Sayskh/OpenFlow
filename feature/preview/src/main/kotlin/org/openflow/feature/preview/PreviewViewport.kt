@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOutlineVariant
@@ -38,10 +40,50 @@ import org.openflow.core.designsystem.ColorSurfaceContainerLowest
 import org.openflow.core.designsystem.ColorSurfaceDim
 import kotlin.math.roundToInt
 
-enum class AspectRatioPreset(val ratio: Float, val label: String) {
-    RATIO_16_9(16f / 9f, "16:9"),
-    RATIO_9_16(9f / 16f, "9:16"),
-    RATIO_1_1(1f / 1f, "1:1")
+enum class AspectRatioPreset(
+    val ratio: Float,
+    val label: String,
+    val defaultWidth: Int,
+    val defaultHeight: Int,
+    val description: String
+) {
+    RATIO_9_16(9f / 16f, "9:16", 1080, 1920, "Portrait"),
+    RATIO_16_9(16f / 9f, "16:9", 1920, 1080, "Landscape"),
+    RATIO_1_1(1f / 1f, "1:1", 1080, 1080, "Square"),
+    RATIO_4_5(4f / 5f, "4:5", 1080, 1350, "Social"),
+    RATIO_4_3(4f / 3f, "4:3", 1440, 1080, "Classic"),
+    RATIO_21_9(21f / 9f, "21:9", 2520, 1080, "Cinema");
+
+    companion object {
+        fun fromDimensions(width: Int, height: Int): AspectRatioPreset? {
+            val safeWidth = width.coerceAtLeast(1)
+            val safeHeight = height.coerceAtLeast(1)
+            val target = safeWidth.toFloat() / safeHeight.toFloat()
+            return entries.firstOrNull { preset ->
+                (preset.defaultWidth == safeWidth && preset.defaultHeight == safeHeight) ||
+                    kotlin.math.abs(preset.ratio - target) < 0.005f
+            }
+        }
+
+        fun labelFor(width: Int, height: Int): String {
+            fromDimensions(width, height)?.let { return it.label }
+            val safeWidth = width.coerceAtLeast(1)
+            val safeHeight = height.coerceAtLeast(1)
+            val divisor = gcd(safeWidth, safeHeight)
+            return "${safeWidth / divisor}:${safeHeight / divisor}"
+        }
+
+        private fun gcd(a: Int, b: Int): Int {
+            var x = a
+            var y = b
+            while (y != 0) {
+                val remainder = x % y
+                x = y
+                y = remainder
+            }
+            return x.coerceAtLeast(1)
+        }
+    }
 }
 
 data class TransformBoxState(
@@ -57,12 +99,14 @@ data class TransformBoxState(
 @Composable
 fun PreviewViewport(
     aspectRatioPreset: AspectRatioPreset = AspectRatioPreset.RATIO_16_9,
+    aspectRatio: Float? = null,
     showSafeGuides: Boolean = true,
     transformState: TransformBoxState = TransformBoxState(),
     onTransformChange: (TransformBoxState) -> Unit = {},
     modifier: Modifier = Modifier,
     videoContent: @Composable () -> Unit = {}
 ) {
+    val resolvedRatio = aspectRatio?.takeIf { it > 0f } ?: aspectRatioPreset.ratio
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -71,8 +115,12 @@ fun PreviewViewport(
     ) {
         Box(
             modifier = Modifier
-                .aspectRatio(aspectRatioPreset.ratio)
+                .aspectRatio(resolvedRatio)
                 .background(ColorSurfaceContainerLowest)
+                .testTag("preview_frame")
+                .semantics {
+                    stateDescription = String.format(java.util.Locale.US, "aspect=%.4f", resolvedRatio)
+                }
         ) {
             // Video renderer slot
             videoContent()

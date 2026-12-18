@@ -290,4 +290,44 @@ class ProjectEditorViewModelTest {
         expressions = viewModel.selectedClip()!!.expressions
         assertEquals(listOf("position_x"), expressions.map { it.parameterTarget })
     }
+
+    @Test
+    fun projectsCanBeCreatedListedOpenedAspectUpdatedAndDeleted() {
+        val first = viewModel.createProject("Vertical Reel", 1080, 1920)
+        val second = viewModel.createProject("Wide Cut", 1920, 1080)
+
+        assertTrue(viewModel.listProjects().any { it.id == first.id })
+        assertTrue(viewModel.listProjects().any { it.id == second.id })
+
+        viewModel.updateProjectAspect(1080, 1080)
+        assertEquals(1080, viewModel.uiState.value.project.width)
+        assertEquals(1080, viewModel.uiState.value.project.height)
+        assertTrue(viewModel.uiState.value.canUndo)
+        assertEquals(1080, repository.load()!!.height)
+
+        viewModel.undo()
+        assertEquals(1080, viewModel.uiState.value.project.height)
+        assertEquals(1920, viewModel.uiState.value.project.width)
+
+        assertTrue(viewModel.openProject(first.id))
+        assertEquals(first.id, viewModel.uiState.value.project.id)
+        assertEquals(1920, viewModel.uiState.value.project.height)
+
+        assertTrue(viewModel.deleteProject(first.id))
+        assertTrue(viewModel.listProjects().none { it.id == first.id })
+        assertEquals(second.id, viewModel.uiState.value.project.id)
+    }
+
+    @Test
+    fun splitIsOnlyAvailableWhenPlayheadIsStrictlyInsideSelectedClip() {
+        assertTrue(!viewModel.canSplitSelectedClip())
+        viewModel.importMedia("content://video/demo.mp4", "demo.mp4", 300L, TrackType.Video)
+
+        viewModel.seekToFrame(0L)
+        assertTrue(!viewModel.canSplitSelectedClip())
+        viewModel.seekToFrame(120L)
+        assertTrue(viewModel.canSplitSelectedClip())
+        viewModel.seekToFrame(300L)
+        assertTrue(!viewModel.canSplitSelectedClip())
+    }
 }

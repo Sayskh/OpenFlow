@@ -15,11 +15,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import org.openflow.core.designsystem.ColorOnSurfaceVariant
 import org.openflow.core.designsystem.ColorOutlineVariant
 import org.openflow.core.designsystem.ColorSurfaceContainerLow
 import kotlin.math.floor
+
+val TimelineRulerHeight = 36.dp
 
 /**
  * TimelineRuler: Canvas drawing frame/second tick marks and second markers.
@@ -42,8 +45,9 @@ fun TimelineRuler(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .height(TimelineRulerHeight)
             .background(ColorSurfaceContainerLow)
+            .testTag("timeline_ruler")
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val pps = currentPixelsPerSecond.coerceAtLeast(0.001f)
