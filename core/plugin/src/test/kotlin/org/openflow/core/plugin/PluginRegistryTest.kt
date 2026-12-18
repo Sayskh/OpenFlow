@@ -79,8 +79,34 @@ class PluginRegistryTest {
         val registry = PluginRegistry(json)
         val discovered = registry.discoverBuiltInPlugins()
 
-        assertEquals(3, discovered.size)
-        assertEquals(3, registry.plugins.value.size)
+        val expectedEffectIds = listOf(
+            "chromatic_aberration",
+            "vignette",
+            "glow",
+            "gaussian_blur",
+            "directional_blur",
+            "chroma_key",
+            "color_balance",
+            "color_curves",
+            "drop_shadow",
+            "bevel",
+            "sharpen"
+        )
+        assertEquals(12, discovered.size)
+        assertEquals(12, registry.plugins.value.size)
+        expectedEffectIds.forEach { id ->
+            val manifest = registry.getPlugin(id)
+            assertNotNull(manifest, "missing plugin $id")
+            assertEquals(PluginType.ShaderEffect, manifest.type)
+            val shader = registry.getShaderSource(id)
+            assertNotNull(shader, "missing shader $id")
+            manifest.parameters.forEach { parameter ->
+                assertTrue(
+                    shader.contains("uniform float ${parameter.key};"),
+                    "shader $id missing uniform ${parameter.key}"
+                )
+            }
+        }
 
         val chromatic = registry.getPlugin("chromatic_aberration")
         assertNotNull(chromatic)
@@ -112,6 +138,16 @@ class PluginRegistryTest {
         )
         assertTrue(evaluated is ExpressionEvalResult.Success)
         assertTrue(evaluated.value.isFinite())
+
+        val glow = registry.getPlugin("glow")
+        assertNotNull(glow)
+        assertEquals(listOf("intensity", "radius", "threshold"), glow.parameters.map { it.key })
+        val chromaKey = registry.getPlugin("chroma_key")
+        assertNotNull(chromaKey)
+        assertEquals(listOf("keyHue", "tolerance", "softness", "spill"), chromaKey.parameters.map { it.key })
+        val sharpenShader = registry.getShaderSource("sharpen")
+        assertNotNull(sharpenShader)
+        assertTrue(sharpenShader.contains("uniform float amount;"))
 
         // Cross-type source retrieval should fail/return null
         assertNull(registry.getShaderSource("inertia_bounce"))

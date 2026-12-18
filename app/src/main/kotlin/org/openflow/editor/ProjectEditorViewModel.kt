@@ -52,6 +52,7 @@ class ProjectEditorViewModel(
 
     private val undoStack = ArrayDeque<Project>()
     private val redoStack = ArrayDeque<Project>()
+    private var lastPreviewEffects: List<Effect>? = null
     private val pluginRegistry: PluginRegistry = PluginRegistry().apply {
         discoverBuiltInPlugins()
     }
@@ -533,6 +534,7 @@ class ProjectEditorViewModel(
 
     private fun buildState(project: Project, selection: String?, frame: Long): EditorUiState {
         val clamped = frame.coerceIn(0L, project.durationFrames.coerceAtLeast(0L))
+        syncPreviewEffects(project, selection)
         return EditorUiState(
             project = project,
             selectedClipId = selection,
@@ -545,6 +547,14 @@ class ProjectEditorViewModel(
             activeKeyframeParameters = activeKeyframeParameters(project, selection, clamped),
             animatedParameters = animatedParameters(project, selection)
         )
+    }
+
+    private fun syncPreviewEffects(project: Project, selection: String?) {
+        val effects = selection?.let { findClip(project, it) }?.effects.orEmpty()
+        if (effects != lastPreviewEffects) {
+            lastPreviewEffects = effects
+            playerController.setVideoEffects(effects)
+        }
     }
 
     private fun evaluateSelectedTransform(project: Project, selection: String?, frame: Long): Transform {

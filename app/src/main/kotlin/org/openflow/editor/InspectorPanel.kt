@@ -2,6 +2,7 @@ package org.openflow.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -192,18 +193,19 @@ fun InspectorPanel(
         )
 
         if (availableEffects.isNotEmpty()) {
+            Text(
+                text = "Add effect",
+                style = OpenFlowTypography.bodySmall,
+                color = ColorOnSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Add effect",
-                    style = OpenFlowTypography.bodySmall,
-                    color = ColorOnSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
                 availableEffects.forEach { manifest ->
                     val alreadyAdded = effects.any { it.id == manifest.id }
                     IconButton(

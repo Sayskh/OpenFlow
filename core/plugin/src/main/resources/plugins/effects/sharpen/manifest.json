@@ -1,0 +1,28 @@
+{
+  "id": "sharpen",
+  "name": "Sharpen",
+  "version": "1.0.0",
+  "category": "Enhance",
+  "author": "OpenFlow",
+  "description": "Unsharp mask to crisp up detail",
+  "entryPoint": "shader.frag",
+  "type": "ShaderEffect",
+  "parameters": [
+    {
+      "key": "amount",
+      "label": "Amount",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 2.0,
+      "default": 0.8
+    },
+    {
+      "key": "radius",
+      "label": "Radius",
+      "type": "FloatSlider",
+      "min": 0.001,
+      "max": 0.02,
+      "default": 0.004
+    }
+  ]
+}

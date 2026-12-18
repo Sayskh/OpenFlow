@@ -130,6 +130,15 @@ class PluginRegistry(
         val DEFAULT_BUILTIN_PATHS = listOf(
             "plugins/effects/chromatic_aberration",
             "plugins/effects/vignette",
+            "plugins/effects/glow",
+            "plugins/effects/gaussian_blur",
+            "plugins/effects/directional_blur",
+            "plugins/effects/chroma_key",
+            "plugins/effects/color_balance",
+            "plugins/effects/color_curves",
+            "plugins/effects/drop_shadow",
+            "plugins/effects/bevel",
+            "plugins/effects/sharpen",
             "plugins/expressions/inertia_bounce"
         )
     }

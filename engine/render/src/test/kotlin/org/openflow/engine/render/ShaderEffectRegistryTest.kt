@@ -17,6 +17,20 @@ class ShaderEffectRegistryTest {
         assertTrue(descriptors.any { it.id == "vignette" }, "Expected vignette descriptor")
         assertTrue(descriptors.any { it.id == "chromatic_aberration" }, "Expected chromatic descriptor")
         assertTrue(descriptors.any { it.id == "color_adjust" }, "Expected engine color_adjust descriptor")
+        val phaseOneEffects = listOf(
+            "glow",
+            "gaussian_blur",
+            "directional_blur",
+            "chroma_key",
+            "color_balance",
+            "color_curves",
+            "drop_shadow",
+            "bevel",
+            "sharpen"
+        )
+        phaseOneEffects.forEach { id ->
+            assertTrue(descriptors.any { it.id == id }, "Expected $id descriptor")
+        }
 
         for (descriptor in descriptors) {
             val fragment = descriptor.fragmentSource

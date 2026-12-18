@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -90,6 +91,35 @@ class BezierCurveGestureTest {
         assertEquals(BezierCurve.EaseOut, curve)
         composeRule.onNodeWithText("Ease In-Out").performClick()
         assertEquals(BezierCurve.EaseInOut, curve)
+    }
+
+    @Test
+    fun extendedEasingPresetsEmitExpectedCurves() {
+        var curve = BezierCurve()
+        composeRule.setContent {
+            var current by remember { mutableStateOf(curve) }
+            Box(Modifier.size(260.dp, 320.dp)) {
+                BezierCurveCanvas(
+                    curve = current,
+                    onCurveChange = {
+                        current = it
+                        curve = it
+                    }
+                )
+            }
+        }
+
+        val expected = listOf(
+            "fast_out_slow_in" to BezierCurve.FastOutSlowIn,
+            "ease_in_cubic" to BezierCurve.EaseInCubic,
+            "ease_out_cubic" to BezierCurve.EaseOutCubic,
+            "ease_in_out_cubic" to BezierCurve.EaseInOutCubic
+        )
+        assertEquals(8, BezierCurve.presets.size)
+        expected.forEach { (key, preset) ->
+            composeRule.onNodeWithTag("curve_preset_$key").performScrollTo().performClick()
+            assertEquals(preset, curve)
+        }
     }
 
     @Test

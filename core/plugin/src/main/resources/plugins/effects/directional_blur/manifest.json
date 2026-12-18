@@ -1,0 +1,28 @@
+{
+  "id": "directional_blur",
+  "name": "Directional Blur",
+  "version": "1.0.0",
+  "category": "Blur",
+  "author": "OpenFlow",
+  "description": "Motion blur along a chosen angle",
+  "entryPoint": "shader.frag",
+  "type": "ShaderEffect",
+  "parameters": [
+    {
+      "key": "angle",
+      "label": "Angle",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 360.0,
+      "default": 0.0
+    },
+    {
+      "key": "length",
+      "label": "Length",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 0.1,
+      "default": 0.02
+    }
+  ]
+}

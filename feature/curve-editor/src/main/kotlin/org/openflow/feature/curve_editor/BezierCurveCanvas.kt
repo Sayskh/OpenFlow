@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -63,6 +65,20 @@ data class BezierCurve(
         val EaseOut = BezierCurve(0.0f, 0.0f, 0.58f, 1.0f)
         val EaseInOut = BezierCurve(0.42f, 0.0f, 0.58f, 1.0f)
         val FastOutSlowIn = BezierCurve(0.4f, 0.0f, 0.2f, 1.0f)
+        val EaseInCubic = BezierCurve(0.55f, 0.055f, 0.675f, 0.19f)
+        val EaseOutCubic = BezierCurve(0.215f, 0.61f, 0.355f, 1.0f)
+        val EaseInOutCubic = BezierCurve(0.645f, 0.045f, 0.355f, 1.0f)
+
+        val presets: List<Pair<String, BezierCurve>> = listOf(
+            "linear" to Linear,
+            "ease_in" to EaseIn,
+            "ease_out" to EaseOut,
+            "ease_in_out" to EaseInOut,
+            "fast_out_slow_in" to FastOutSlowIn,
+            "ease_in_cubic" to EaseInCubic,
+            "ease_out_cubic" to EaseOutCubic,
+            "ease_in_out_cubic" to EaseInOutCubic
+        )
     }
 }
 
@@ -91,29 +107,18 @@ fun BezierCurveCanvas(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PresetChip(
-                label = "Linear",
-                selected = curve == BezierCurve.Linear,
-                onClick = { onCurveChange(BezierCurve.Linear) }
-            )
-            PresetChip(
-                label = "Ease In",
-                selected = curve == BezierCurve.EaseIn,
-                onClick = { onCurveChange(BezierCurve.EaseIn) }
-            )
-            PresetChip(
-                label = "Ease Out",
-                selected = curve == BezierCurve.EaseOut,
-                onClick = { onCurveChange(BezierCurve.EaseOut) }
-            )
-            PresetChip(
-                label = "Ease In-Out",
-                selected = curve == BezierCurve.EaseInOut,
-                onClick = { onCurveChange(BezierCurve.EaseInOut) }
-            )
+            BezierCurve.presets.forEach { (key, preset) ->
+                PresetChip(
+                    label = presetLabel(key),
+                    selected = curve == preset,
+                    onClick = { onCurveChange(preset) },
+                    testTag = "curve_preset_$key"
+                )
+            }
         }
 
         // Curve Interactive Graph
@@ -307,7 +312,8 @@ private fun DraggableHandle(
 private fun PresetChip(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTag: String = "curve_preset_$label"
 ) {
     FilterChip(
         selected = selected,
@@ -324,6 +330,20 @@ private fun PresetChip(
             containerColor = ColorSurfaceContainerHigh
         ),
         shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.padding(vertical = 2.dp)
+        modifier = Modifier
+            .padding(vertical = 2.dp)
+            .testTag(testTag)
     )
+}
+
+internal fun presetLabel(key: String): String = when (key) {
+    "linear" -> "Linear"
+    "ease_in" -> "Ease In"
+    "ease_out" -> "Ease Out"
+    "ease_in_out" -> "Ease In-Out"
+    "fast_out_slow_in" -> "Fast Out Slow In"
+    "ease_in_cubic" -> "Ease In Cubic"
+    "ease_out_cubic" -> "Ease Out Cubic"
+    "ease_in_out_cubic" -> "Ease In-Out Cubic"
+    else -> key
 }

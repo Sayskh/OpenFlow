@@ -1,0 +1,52 @@
+{
+  "id": "color_balance",
+  "name": "Color Balance",
+  "version": "1.0.0",
+  "category": "Color",
+  "author": "OpenFlow",
+  "description": "Temperature, tint, saturation, brightness and contrast",
+  "entryPoint": "shader.frag",
+  "type": "ShaderEffect",
+  "parameters": [
+    {
+      "key": "temperature",
+      "label": "Temperature",
+      "type": "FloatSlider",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "tint",
+      "label": "Tint",
+      "type": "FloatSlider",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "saturation",
+      "label": "Saturation",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 2.0,
+      "default": 1.0
+    },
+    {
+      "key": "brightness",
+      "label": "Brightness",
+      "type": "FloatSlider",
+      "min": -0.5,
+      "max": 0.5,
+      "default": 0.0
+    },
+    {
+      "key": "contrast",
+      "label": "Contrast",
+      "type": "FloatSlider",
+      "min": 0.5,
+      "max": 2.0,
+      "default": 1.0
+    }
+  ]
+}

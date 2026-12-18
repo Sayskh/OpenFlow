@@ -1,0 +1,52 @@
+{
+  "id": "color_curves",
+  "name": "Color Curves",
+  "version": "1.0.0",
+  "category": "Color",
+  "author": "OpenFlow",
+  "description": "Lift shadows, midtones and highlights with gamma and contrast",
+  "entryPoint": "shader.frag",
+  "type": "ShaderEffect",
+  "parameters": [
+    {
+      "key": "shadows",
+      "label": "Shadows",
+      "type": "FloatSlider",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "midtones",
+      "label": "Midtones",
+      "type": "FloatSlider",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "highlights",
+      "label": "Highlights",
+      "type": "FloatSlider",
+      "min": -1.0,
+      "max": 1.0,
+      "default": 0.0
+    },
+    {
+      "key": "contrast",
+      "label": "Contrast",
+      "type": "FloatSlider",
+      "min": 0.5,
+      "max": 2.0,
+      "default": 1.0
+    },
+    {
+      "key": "gamma",
+      "label": "Gamma",
+      "type": "FloatSlider",
+      "min": 0.2,
+      "max": 3.0,
+      "default": 1.0
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "chroma_key",
+  "name": "Chroma Key",
+  "version": "1.0.0",
+  "category": "Compositing",
+  "author": "OpenFlow",
+  "description": "Remove a selected key color with soft edges",
+  "entryPoint": "shader.frag",
+  "type": "ShaderEffect",
+  "parameters": [
+    {
+      "key": "keyHue",
+      "label": "Key Hue",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 360.0,
+      "default": 120.0
+    },
+    {
+      "key": "tolerance",
+      "label": "Tolerance",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.25
+    },
+    {
+      "key": "softness",
+      "label": "Softness",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 0.5,
+      "default": 0.12
+    },
+    {
+      "key": "spill",
+      "label": "Spill Suppression",
+      "type": "FloatSlider",
+      "min": 0.0,
+      "max": 1.0,
+      "default": 0.4
+    }
+  ]
+}

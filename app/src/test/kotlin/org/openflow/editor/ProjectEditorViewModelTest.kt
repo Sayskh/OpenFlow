@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.openflow.core.common.Timecode
+import org.openflow.core.model.Effect
 import org.openflow.core.model.InterpolationType
 import org.openflow.core.model.Project
 import org.openflow.core.model.TrackType
@@ -43,6 +44,8 @@ private class FakePlayer : PlayerController {
         private set
     var lastFps: Int = -1
         private set
+    var previewEffects: List<Effect> = emptyList()
+        private set
 
     override fun prepare(uri: String) {
         preparedUri = uri
@@ -68,6 +71,10 @@ private class FakePlayer : PlayerController {
     }
 
     override fun setPlaybackSpeed(speed: Float) = Unit
+
+    override fun setVideoEffects(effects: List<Effect>) {
+        previewEffects = effects
+    }
 
     override fun release() {
         released = true
@@ -244,13 +251,20 @@ class ProjectEditorViewModelTest {
         var effects = viewModel.selectedClip()!!.effects
         assertEquals(listOf("vignette", "chromatic_aberration"), effects.map { it.id })
         assertEquals(0.75f, effects.first().parameters["radius"])
+        assertEquals(listOf("vignette", "chromatic_aberration"), player.previewEffects.map { it.id })
 
         viewModel.updateEffectParameter("vignette", "radius", 5f)
         effects = viewModel.selectedClip()!!.effects
         assertEquals(1f, effects.first().parameters["radius"])
+        assertEquals(1f, player.previewEffects.first { it.id == "vignette" }.parameters["radius"])
 
         viewModel.toggleEffect("vignette")
         assertTrue(!viewModel.selectedClip()!!.effects.first().isEnabled)
+        assertTrue(!player.previewEffects.first { it.id == "vignette" }.isEnabled)
+
+        viewModel.removeEffect("chromatic_aberration")
+        assertEquals(listOf("vignette"), player.previewEffects.map { it.id })
+        viewModel.addEffect("chromatic_aberration")
 
         viewModel.reorderEffect("vignette", 1)
         effects = viewModel.selectedClip()!!.effects

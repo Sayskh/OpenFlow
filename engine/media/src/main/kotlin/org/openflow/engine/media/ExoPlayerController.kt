@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.Surface
 import android.view.SurfaceView
 import androidx.annotation.OptIn
+import androidx.media3.common.Effect as Media3Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -23,6 +24,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.openflow.core.common.Timecode
+import org.openflow.core.model.Effect
+import org.openflow.core.model.EffectType
+import org.openflow.engine.render.OpenFlowGlEffect
+import org.openflow.engine.render.ShaderEffectRegistry
 
 /**
  * AndroidX Media3 ExoPlayer implementation of [PlayerController].
@@ -43,6 +48,8 @@ class ExoPlayerController(
     private var trackingJob: Job? = null
 
     private var currentFps: Int = 30
+
+    private val shaderDescriptors by lazy { ShaderEffectRegistry.builtInDescriptors() }
 
     private val _currentFrame = MutableStateFlow(0L)
     override val currentFrame: StateFlow<Long> = _currentFrame.asStateFlow()
@@ -135,6 +142,20 @@ class ExoPlayerController(
 
     override fun setVideoSurfaceView(surfaceView: SurfaceView?) {
         player.setVideoSurfaceView(surfaceView)
+    }
+
+    override fun setVideoEffects(effects: List<Effect>) {
+        val mediaEffects: List<Media3Effect> = effects
+            .filter { it.isEnabled && it.type == EffectType.Shader }
+            .mapNotNull { effect ->
+                val descriptor = shaderDescriptors.firstOrNull { it.id == effect.id }
+                    ?: return@mapNotNull null
+                OpenFlowGlEffect(
+                    descriptor = descriptor,
+                    uniforms = ShaderEffectRegistry.uniformsFor(effect)
+                )
+            }
+        player.setVideoEffects(mediaEffects)
     }
 
     override fun release() {
